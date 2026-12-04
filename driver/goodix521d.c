@@ -28,6 +28,7 @@
 
 #define FP_COMPONENT "goodix521d"
 
+#include <errno.h>
 #include <openssl/err.h>
 #include <openssl/ssl.h>
 
@@ -63,24 +64,33 @@
 #define IMAGE_PLAIN_LEN 7684 /* 5120 12-bit pixels + 4 trailing bytes */
 #define WARMUP_FRAMES 6
 
-/* Frame mean (12-bit): the empty sensor sits near 3930 at DAC 0xb8, a
- * finger pulls it to ~2000-2400. */
-#define FINGER_LEVEL 2400
+/* Frame mean (12-bit): at the generic-config DAC 0xc0 the empty sensor pins
+ * near 4095 and a finger pulls it down to ~2000, a large clean swing, so the
+ * thresholds sit well between the two. */
+#define FINGER_LEVEL 3000  /* finger present: start collecting */
+#define SETTLED_LEVEL 2400 /* firm contact: only keep frames this dark */
 #define LIFTED_LEVEL 3700
 
 #define POLL_MS 60
 #define FRAME_GAP_MS 150
-#define PRESS_FRAMES 4    /* frames kept per press */
-#define PRESS_MAX_MS 2500 /* stop collecting after this long */
-#define TEMPLATE_FRAMES 3 /* of those, frames stored per enroll stage */
+#define PRESS_FRAMES 8    /* frames kept per press (enroll) */
+#define VERIFY_POLL_MS 40
+#define VERIFY_FRAME_GAP_MS 80
+#define VERIFY_PRESS_FRAMES 5 /* snappier capture budget for verify/identify */
+#define PRESS_MAX_MS 2500     /* stop collecting after this long */
+#define TEMPLATE_FRAMES 3     /* of those, frames stored per enroll stage */
 #define ENROLL_STAGES 32
 
-/* Geometrically consistent match pairs needed to accept. Genuine presses
- * that overlap the enrollment score from ~15 into the hundreds; another
- * finger scored 0 in every test. */
-#define MATCH_THRESHOLD 12
+#define TEMPLATE_CACHE_MAX 16
+#define TEMPLATE_DIGEST_LEN 32
 
-#define PRINT_VERSION 1
+/* Geometrically consistent match pairs needed to accept. With the refined
+ * SIGFM matcher (dead-border crop, local RMS contrast, 2x SIFT + RootSIFT,
+ * 2D Kabsch rigid consensus), genuine overlapping presses score 15-1000
+ * while all 56 impostor probes tested with tools/harness scored 0. */
+#define MATCH_THRESHOLD 15
+
+#define PRINT_VERSION 2
 #define PRINT_FORMAT "(u@aq@aay)"
 #define PRINT_TYPE "(uaqaay)"
 
@@ -602,22 +612,132 @@ invalid:
 }
 
 static gboolean
+parse_dacs (const gchar *text, guint16 dacs[4])
+{
+  g_autofree gchar *copy = g_strdup (text);
+  g_auto(GStrv) parts = NULL;
+  guint16 parsed[4];
+  guint count = 0;
+
+  g_strstrip (copy);
+  if (*copy == '\0')
+    return FALSE;
+
+  for (gchar *p = copy; *p; p++)
+    if (*p == ',')
+      *p = ' ';
+
+  parts = g_strsplit_set (copy, " \t\r\n", -1);
+  for (guint i = 0; parts[i] != NULL; i++)
+    {
+      gchar *end = NULL;
+      guint64 val;
+
+      if (parts[i][0] == '\0')
+        continue;
+      if (count >= 4 || !g_ascii_isdigit (parts[i][0]))
+        return FALSE;
+      errno = 0;
+      val = g_ascii_strtoull (parts[i], &end, 0);
+      if (errno != 0 || end == parts[i] || *end != '\0' || val > GOODIX521D_DAC_MAX)
+        return FALSE;
+      parsed[count++] = (guint16) val;
+    }
+
+  if (count == 1)
+    {
+      for (int i = 0; i < 4; i++)
+        dacs[i] = parsed[0];
+      return TRUE;
+    }
+  if (count == 4)
+    {
+      memcpy (dacs, parsed, sizeof parsed);
+      return TRUE;
+    }
+  return FALSE;
+}
+
+static void
+load_dac_override (const gchar *dir, guint16 dacs[4])
+{
+  const gchar *env = g_getenv ("GOODIX_521D_DAC");
+  g_autofree gchar *path = NULL;
+  g_autofree gchar *text = NULL;
+  g_autoptr(GError) local = NULL;
+
+  if (env && *env != '\0')
+    {
+      if (parse_dacs (env, dacs))
+        fp_info ("using DAC override from GOODIX_521D_DAC: %x %x %x %x",
+                 dacs[0], dacs[1], dacs[2], dacs[3]);
+      else
+        fp_warn ("ignoring invalid GOODIX_521D_DAC=\"%s\" "
+                 "(expected 1 or 4 values in 0..0x%x)",
+                 env, GOODIX521D_DAC_MAX);
+      return;
+    }
+
+  path = g_build_filename (dir, "dac", NULL);
+  if (!g_file_get_contents (path, &text, NULL, &local))
+    {
+      if (!g_error_matches (local, G_FILE_ERROR, G_FILE_ERROR_NOENT))
+        fp_warn ("could not read DAC override %s: %s", path, local->message);
+      return;
+    }
+
+  if (parse_dacs (text, dacs))
+    fp_info ("using DAC override from %s: %x %x %x %x",
+             path, dacs[0], dacs[1], dacs[2], dacs[3]);
+  else
+    fp_warn ("ignoring invalid DAC override in %s "
+             "(expected 1 or 4 values in 0..0x%x)",
+             path, GOODIX521D_DAC_MAX);
+}
+
+static gboolean
 load_otp (FpiDeviceGoodix521d *self, const gchar *dir, GError **error)
 {
   g_autofree gchar *path = g_build_filename (dir, "otp.bin", NULL);
   g_autofree gchar *otp = NULL;
+  g_autoptr(GError) local = NULL;
+  guint8 buf[GOODIX521D_OTP_LEN] = { 0 };
   guint16 dacs[4];
-  gsize len;
+  gsize len = 0;
 
-  if (!g_file_get_contents (path, &otp, &len, error))
-    return FALSE;
-  if (len != GOODIX521D_OTP_LEN ||
-      goodix521d_build_config ((const guint8 *) otp, self->config, dacs) < 0)
+  if (!g_file_get_contents (path, &otp, &len, &local))
+    {
+      if (!g_error_matches (local, G_FILE_ERROR, G_FILE_ERROR_NOENT))
+        {
+          g_propagate_error (error, g_steal_pointer (&local));
+          return FALSE;
+        }
+      fp_info ("%s not found; using generic calibration fallback", path);
+    }
+  else if (len != GOODIX521D_OTP_LEN)
+    {
+      fp_warn ("%s has unexpected length %" G_GSIZE_FORMAT " (expected %d); "
+               "using generic calibration fallback",
+               path, len, GOODIX521D_OTP_LEN);
+    }
+  else if (memcmp (otp, "NLM1", 4) != 0)
+    {
+      fp_warn ("%s does not start with NLM1; using generic calibration fallback",
+               path);
+    }
+  else
+    {
+      memcpy (buf, otp, GOODIX521D_OTP_LEN);
+    }
+
+  if (goodix521d_build_config (buf, self->config, dacs) < 0)
     {
       g_set_error (error, FP_DEVICE_ERROR, FP_DEVICE_ERROR_GENERAL,
-                   "%s is not this sensor's OTP calibration", path);
+                   "Failed to build sensor config from %s", path);
       return FALSE;
     }
+  load_dac_override (dir, dacs);
+
   self->image_request[0] = 0x45;
   self->image_request[1] = 0x03;
   for (int i = 0; i < 4; i++)
@@ -790,6 +910,10 @@ capture_press (FpiDeviceGoodix521d *self, PressData *d,
                GCancellable *cancellable, GError **error)
 {
   g_autofree guint16 *frame = g_new (guint16, SIGFM_PIXELS);
+  const gboolean verify = d->gallery != NULL;
+  const guint target_frames = verify ? VERIFY_PRESS_FRAMES : PRESS_FRAMES;
+  const gint64 gap_us = (gint64) (verify ? VERIFY_FRAME_GAP_MS : FRAME_GAP_MS) * 1000;
+  const gulong collect_poll_us = (gulong) (verify ? VERIFY_POLL_MS : POLL_MS) * 1000;
   gint64 last = 0, start;
 
   while (d->need_lift)
@@ -815,25 +939,154 @@ capture_press (FpiDeviceGoodix521d *self, PressData *d,
   for (;;)
     {
       guint mean = frame_mean (frame);
+      gint64 now = g_get_monotonic_time ();
 
       if (mean > LIFTED_LEVEL ||
-          g_get_monotonic_time () - start > PRESS_MAX_MS * 1000)
+          now - start > (gint64) PRESS_MAX_MS * 1000)
         break;
-      if (mean < FINGER_LEVEL && g_get_monotonic_time () - last >= FRAME_GAP_MS * 1000)
+      if (mean < SETTLED_LEVEL && (last == 0 || now - last >= gap_us))
         {
           g_ptr_array_add (d->frames, g_memdup2 (frame, SIGFM_PIXELS * 2));
-          last = g_get_monotonic_time ();
-          if (d->frames->len >= PRESS_FRAMES)
+          last = now;
+          if (d->frames->len >= target_frames)
             break;
         }
       if (press_cancelled (cancellable, error))
         return FALSE;
-      g_usleep (POLL_MS * 1000);
+      g_usleep (collect_poll_us);
       if (!grab (self, frame, error))
         return FALSE;
     }
   fp_dbg ("press captured, %u frames", d->frames->len);
   return TRUE;
+}
+
+typedef struct
+{
+  guint8     digest[TEMPLATE_DIGEST_LEN];
+  GPtrArray *features; /* SigfmFeatures *, refcounted */
+} TemplateCacheEntry;
+
+/* Survives across FpDevice close/open cycles inside fprintd. */
+static GMutex template_cache_mutex;
+static TemplateCacheEntry template_cache[TEMPLATE_CACHE_MAX];
+static guint template_cache_len = 0;
+
+static gboolean
+variant_sha256 (GVariant *data, guint8 digest[TEMPLATE_DIGEST_LEN])
+{
+  gsize size = g_variant_get_size (data);
+  gconstpointer raw = g_variant_get_data (data);
+  g_autofree guint8 *tmp = NULL;
+  g_autoptr(GChecksum) sha = NULL;
+  gsize digest_len = TEMPLATE_DIGEST_LEN;
+
+  if (size == 0)
+    return FALSE;
+  if (!raw)
+    {
+      tmp = g_malloc (size);
+      g_variant_store (data, tmp);
+      raw = tmp;
+    }
+  sha = g_checksum_new (G_CHECKSUM_SHA256);
+  g_checksum_update (sha, raw, size);
+  g_checksum_get_digest (sha, digest, &digest_len);
+  return digest_len == TEMPLATE_DIGEST_LEN;
+}
+
+/* Caller must hold template_cache_mutex. */
+static GPtrArray *
+template_cache_lookup_locked (const guint8 digest[TEMPLATE_DIGEST_LEN])
+{
+  for (guint i = 0; i < template_cache_len; i++)
+    {
+      if (memcmp (template_cache[i].digest, digest, TEMPLATE_DIGEST_LEN) == 0)
+        {
+          TemplateCacheEntry entry = template_cache[i];
+
+          if (i > 0)
+            {
+              memmove (&template_cache[1], &template_cache[0],
+                       i * sizeof (template_cache[0]));
+              template_cache[0] = entry;
+            }
+          return g_ptr_array_ref (entry.features);
+        }
+    }
+  return NULL;
+}
+
+static GPtrArray *
+extract_template_features (GVariant *images)
+{
+  gsize n_children = g_variant_n_children (images);
+  GPtrArray *features = g_ptr_array_new_full ((guint) n_children,
+                                              (GDestroyNotify) sigfm_free);
+
+  for (gsize i = 0; i < n_children; i++)
+    {
+      g_autoptr(GVariant) child = g_variant_get_child_value (images, i);
+      gsize n = 0;
+      const guint8 *t = g_variant_get_fixed_array (child, &n, 1);
+
+      if (n != SIGFM_PIXELS)
+        continue;
+      g_ptr_array_add (features, sigfm_extract (t));
+    }
+  return features;
+}
+
+static GPtrArray *
+template_cache_get (GVariant *data, GVariant *images)
+{
+  guint8 digest[TEMPLATE_DIGEST_LEN];
+  g_autoptr(GPtrArray) extracted = NULL;
+  GPtrArray *cached;
+  guint entries;
+
+  if (!variant_sha256 (data, digest))
+    return extract_template_features (images);
+
+  g_mutex_lock (&template_cache_mutex);
+  cached = template_cache_lookup_locked (digest);
+  g_mutex_unlock (&template_cache_mutex);
+  if (cached)
+    {
+      fp_dbg ("template cache hit (%u features)", cached->len);
+      return cached;
+    }
+
+  /* Extract SIFT descriptors outside the lock so concurrent operations do not
+   * stall on CPU work. */
+  extracted = extract_template_features (images);
+
+  g_mutex_lock (&template_cache_mutex);
+  cached = template_cache_lookup_locked (digest);
+  if (cached)
+    {
+      g_mutex_unlock (&template_cache_mutex);
+      return cached;
+    }
+
+  if (template_cache_len == TEMPLATE_CACHE_MAX)
+    {
+      template_cache_len--;
+      g_clear_pointer (&template_cache[template_cache_len].features,
+                       g_ptr_array_unref);
+    }
+  if (template_cache_len > 0)
+    memmove (&template_cache[1], &template_cache[0],
+             template_cache_len * sizeof (template_cache[0]));
+  memcpy (template_cache[0].digest, digest, TEMPLATE_DIGEST_LEN);
+  template_cache[0].features = g_ptr_array_ref (extracted);
+  template_cache_len++;
+  entries = template_cache_len;
+  g_mutex_unlock (&template_cache_mutex);
+
+  fp_dbg ("template cache miss (%u features cached, entries=%u)",
+          extracted->len, entries);
+  return g_steal_pointer (&extracted);
 }
 
 static gboolean
@@ -863,8 +1116,12 @@ match_print (GVariant *data, PressData *d)
   const guint16 *background;
   g_autoptr(GVariant) images = NULL;
   g_autoptr(GPtrArray) probe = g_ptr_array_new_with_free_func ((GDestroyNotify) sigfm_free);
+  g_autoptr(GPtrArray) templates = NULL;
   guint8 img[SIGFM_PIXELS];
   gint best = 0;
+
+  if (d->frames->len == 0)
+    return 0;
 
   if (!print_unpack (data, &background, &images))
     {
@@ -883,19 +1140,14 @@ match_print (GVariant *data, PressData *d)
       g_ptr_array_add (probe, f);
     }
 
-  for (gsize i = 0; i < g_variant_n_children (images) && best < MATCH_THRESHOLD; i++)
+  templates = template_cache_get (data, images);
+  for (guint i = 0; i < templates->len && best < MATCH_THRESHOLD; i++)
     {
-      g_autoptr(GVariant) child = g_variant_get_child_value (images, i);
-      gsize n;
-      const guint8 *t = g_variant_get_fixed_array (child, &n, 1);
-      SigfmFeatures *tf;
+      const SigfmFeatures *tf = g_ptr_array_index (templates, i);
 
-      if (n != SIGFM_PIXELS)
-        continue;
-      tf = sigfm_extract (t);
-      for (guint j = 0; j < probe->len; j++)
-        best = MAX (best, sigfm_score (g_ptr_array_index (probe, j), tf, 1000));
-      sigfm_free (tf);
+      for (guint j = 0; j < probe->len && best < MATCH_THRESHOLD; j++)
+        best = MAX (best, sigfm_score (g_ptr_array_index (probe, j), tf,
+                                       MATCH_THRESHOLD * 4));
     }
   return best;
 }
@@ -915,11 +1167,11 @@ press_thread (GTask *task, gpointer source, gpointer data,
     }
 
   /* An empty gallery (fprintd's duplicate check before the first enroll)
-   * is a plain "no match", not a bad press. */
-  if (d->gallery && d->gallery->len == 0)
+   * is a plain "no match", not a bad press (unless 0 settled frames). */
+  if (d->frames->len > 0 && d->gallery && d->gallery->len == 0)
     d->probe_ok = TRUE;
 
-  if (d->gallery)
+  if (d->gallery && d->frames->len > 0)
     {
       for (guint i = 0; i < d->gallery->len; i++)
         {
@@ -1046,6 +1298,16 @@ enroll_press_done (GObject *source, GAsyncResult *res, gpointer user_data)
     }
 
   n = d->frames->len;
+  if (n == 0)
+    {
+      fp_dbg ("enroll press captured 0 settled frames; retrying stage %d",
+              self->enroll_stage);
+      fpi_device_enroll_progress (device, self->enroll_stage, NULL,
+                                  fpi_device_retry_new (FP_DEVICE_RETRY_TOO_SHORT));
+      start_press (device, TRUE, NULL, enroll_press_done);
+      return;
+    }
+
   for (guint i = 0; i < n; i++)
     g_ptr_array_add (self->enroll_all,
                      g_memdup2 (g_ptr_array_index (d->frames, i), SIGFM_PIXELS * 2));
@@ -1100,7 +1362,9 @@ match_press_done (GObject *source, GAsyncResult *res, gpointer user_data)
     }
 
   fp_info ("best score %d, %s", d->score, d->match >= 0 ? "match" : "no match");
-  if (d->match < 0 && !d->probe_ok)
+  if (d->frames->len == 0)
+    retry = fpi_device_retry_new (FP_DEVICE_RETRY_TOO_SHORT);
+  else if (d->match < 0 && !d->probe_ok)
     retry = fpi_device_retry_new (FP_DEVICE_RETRY_CENTER_FINGER);
 
   if (fpi_device_get_current_action (device) == FPI_DEVICE_ACTION_VERIFY)

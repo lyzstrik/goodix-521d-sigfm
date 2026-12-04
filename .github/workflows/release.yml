@@ -1,0 +1,60 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build & Publish Release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build and packaging dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            git meson ninja-build gcc g++ pkg-config \
+            libglib2.0-dev libgusb-dev libgudev-1.0-dev \
+            libpixman-1-dev libssl-dev \
+            libopencv-features2d-dev libopencv-imgproc-dev libopencv-core-dev \
+            libdbus-1-dev dpkg-dev fakeroot
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build libfprint and goodix521d-enroll
+        run: ./build.sh
+
+      - name: Build Debian package
+        run: |
+          mkdir -p dist
+          bash packaging/debian/build-deb.sh --outdir dist
+
+      - name: Bundle release artifacts and SHA256SUMS
+        run: |
+          cp enroll-tui/target/release/goodix521d-enroll dist/goodix521d-enroll-linux-x86_64
+          (cd dist && sha256sum * > SHA256SUMS)
+          ls -lh dist
+          cat dist/SHA256SUMS
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: goodix521d-release-artifacts
+          path: dist/*
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/*

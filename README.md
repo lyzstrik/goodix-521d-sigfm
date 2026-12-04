@@ -1,154 +1,223 @@
-# goodix521d — Linux driver for the Goodix 27c6:521d (GF5298) fingerprint sensor
+# goodix521d
 
-A [libfprint](https://fprint.freedesktop.org/) driver for the Goodix GF5298
-press sensor (USB `27c6:521d`) found in laptops such as the ASUS ROG Zephyrus
-G14. It works with `fprintd`, so it can be used for GDM login and `sudo`.
+**Linux `libfprint` driver and guided enrollment TUI for the Goodix `27c6:521d` (GF5298) fingerprint sensor.**
 
-The sensor sends raw 64×80 images over an encrypted link and does no matching
-itself. This driver matches on the host with **SIGFM** (SIFT keypoints plus a
-geometric consistency check). The sensor area is too small for
-minutiae-based matching (NBIS): in testing, NBIS accepted other fingers.
+[![CI](https://github.com/lyzstrik/goodix-521d-sigfm/actions/workflows/ci.yml/badge.svg)](https://github.com/lyzstrik/goodix-521d-sigfm/actions/workflows/ci.yml)
+![License: LGPL-2.1-or-later](https://img.shields.io/badge/license-LGPL--2.1--or--later-blue.svg)
+![Platform: Linux x86_64](https://img.shields.io/badge/platform-Linux%20x86__64-informational.svg)
+![Device: 27c6:521d](https://img.shields.io/badge/USB-27c6%3A521d-success.svg)
 
-**Status:** works day to day on one laptop. Treat it as experimental.
+`goodix521d` enables the Goodix GF5298 press sensor (found on laptops such as the ASUS ROG Zephyrus G14) to work natively with `fprintd` for desktop login, lockscreens, Polkit, and `sudo`. Because the sensor outputs raw 64×80 12-bit images over TLS-PSK with too small an area for minutiae-based NBIS matching, matching runs on the host using **SIGFM v2** (SIFT + RootSIFT + 2D Kabsch rigid geometric consensus).
 
-| | |
+---
+
+## Highlights
+
+- **SIGFM v2 Matcher (`driver/sigfm.cpp`)**: crops the 1-px dead guard border (62×78 active interior), suppresses 1-px FPN spikes, normalizes local RMS contrast, extracts 2× upscaled SIFT + RootSIFT keypoints, and scores 2D Kabsch rigid consensus (`MATCH_THRESHOLD = 15`). Genuine overlapping presses score **15–1000**, while **all 56 impostor probes** evaluated with `tools/harness` scored **0**.
+- **Zero-Dependency Rust TUI (`goodix521d-enroll`)**: guided 32-stage terminal enrollment and verification tool built with zero external Cargo crates, communicating directly with `fprintd` via `libdbus-1`.
+- **Offline Linux PSK Recovery (`tools/goodix521d-setup`)**: extracts the DPAPI-sealed TLS-PSK from the sensor and decrypts it offline on Linux using `impacket` and the Windows registry hives, verified against the sensor's MCU SHA-256 hash.
+- **Generic OTP Fallback**: works even when modern Windows Goodix drivers do not cache `NLM1` calibration in `goodix.dat`, falling back to a generic MCU config table and capture DAC `0xc0` (`GOODIX521D_DAC_DEFAULT`).
+- **Fast Verification (~0.4 s)**: tuned verify capture (`VERIFY_POLL_MS = 40`, `VERIFY_PRESS_FRAMES = 5`) paired with a 16-entry thread-safe LRU SIFT feature cache (`TEMPLATE_CACHE_MAX = 16`) keyed by template SHA-256.
+
+---
+
+## Hardware Compatibility & Safety
+
+> [!CAUTION]
+> **Never send an MCU soft reset to this sensor.**
+> During development, sending a soft reset left the GF5298 unresponsive on both Linux and Windows until the laptop was completely powered off. This driver never writes keys or firmware and never resets the sensor; instead it drains stale replies cleanly. If your sensor ever stops responding, shut down completely, hold the power button for 15 seconds, and boot again.
+
+| Property | Value |
 |---|---|
-| Tested hardware | ASUS ROG Zephyrus G14 (GA401), sensor firmware `GFUSB_GM168SEC_APP_10019` |
-| Same finger, single press | 5/10 live with a 16-press enrollment; offline, 20–24 presses gave 60–67%. The driver enrolls 32. PAM allows 3 tries. |
-| Other finger | never accepted in testing: every impostor press scored 0 |
-| libfprint | upstream v1.94.10 plus this driver |
+| USB ID | `27c6:521d` (Goodix GF5298) |
+| Tested hardware | ASUS ROG Zephyrus G14 (`GA401`), firmware `GFUSB_GM168SEC_APP_10019` |
+| Firmware requirement | `GFUSB_GM168SEC_APP_10019` (other firmware versions are refused) |
+| Windows initialization | Required at least once so the sensor holds a DPAPI-sealed TLS-PSK |
+| Upstream `libfprint` | `v1.94.10` (`PRINT_VERSION 2`, `ENROLL_STAGES = 32`) |
 
-## Requirements
+---
 
-- **Windows must still be installed** on the machine and must have set up the
-  sensor at least once. The encryption key (PSK) lives in the sensor sealed
-  with Windows DPAPI. It can only be unsealed on that Windows install, once.
-  The sensor's factory calibration is also read from the Windows driver's
-  data.
-- Firmware `GFUSB_GM168SEC_APP_10019`. The driver refuses other versions.
+## Installation
 
-## Safety
+### Arch Linux (AUR)
 
-The driver never writes keys or firmware and **never resets the sensor**. An
-MCU soft reset sent during development left the sensor unresponsive, in Windows
-too, until the laptop was fully powered off. If the sensor ever stops
-answering: shut down, hold the power button for 15 seconds, then boot again.
-
-## Setup
-
-### 1. Read the sealed key (Linux)
+Build and install `libfprint-goodix521d-git` using [`packaging/arch/PKGBUILD`](packaging/arch/PKGBUILD) (see [`packaging/arch/README.md`](packaging/arch/README.md) for AUR publishing and migration notes):
 
 ```sh
-sudo apt install python3-usb
-sudo systemctl stop fprintd
-sudo python3 tools/read_sealed_key.py goodix-psk
+git clone https://github.com/lyzstrik/goodix-521d-sigfm.git
+cd goodix-521d-sigfm
+mkdir -p /tmp/goodix521d-aur
+cp packaging/arch/PKGBUILD packaging/arch/libfprint-goodix521d.install /tmp/goodix521d-aur/
+cd /tmp/goodix521d-aur
+makepkg -si
 ```
 
-This writes `goodix-psk/dpapi_blob.bin` (the sealed key) and
-`goodix-psk/mcu_hash.txt` (the key's SHA-256). It only reads from the sensor.
+This installs the patched `libfprint-2.so` into `/usr/lib/`, `goodix521d-enroll` and `goodix521d-setup` into `/usr/bin/`, and helper scripts under `/usr/lib/goodix521d/`.
 
-### 2. Unseal it (Windows)
+### Fedora / RPM (COPR / `rpmbuild`)
 
-Copy `goodix-psk/` plus `tools/windows/unseal_psk.ps1` and
-`tools/windows/run_child.cmd` to `C:\goodix-psk`. Then, in an
-**Administrator** PowerShell:
+Build an RPM package from [`packaging/rpm/libfprint-goodix521d.spec`](packaging/rpm/libfprint-goodix521d.spec) (see [`packaging/rpm/README.md`](packaging/rpm/README.md) for COPR instructions):
 
-```powershell
-cd C:\goodix-psk
-powershell -ExecutionPolicy Bypass -File .\unseal_psk.ps1
+```sh
+sudo dnf install rpm-build rpmdevtools spectool dnf-plugins-core
+rpmdev-setuptree
+sudo dnf builddep packaging/rpm/libfprint-goodix521d.spec
+spectool -g -C ~/rpmbuild/SOURCES packaging/rpm/libfprint-goodix521d.spec
+cp packaging/rpm/libfprint-goodix521d.spec ~/rpmbuild/SPECS/
+rpmbuild -ba ~/rpmbuild/SPECS/libfprint-goodix521d.spec
+sudo dnf install --allowerasing ~/rpmbuild/RPMS/x86_64/libfprint-goodix521d-1.94.10-1.*.x86_64.rpm
 ```
 
-The key was sealed by the driver's service account. The script therefore
-unseals it from short-lived scheduled tasks running as LOCAL SERVICE and then
-SYSTEM, and removes the tasks afterwards. It saves `goodix.psk` only if the
-result's SHA-256 matches the hash the sensor reported.
+### Debian / Ubuntu (`.deb`)
 
-### 3. Build and install (Linux)
+Download the prebuilt `.deb` and `goodix521d-enroll` binary from [GitHub Releases](https://github.com/lyzstrik/goodix-521d-sigfm/releases), or build the `.deb` locally with [`packaging/debian/build-deb.sh`](packaging/debian/build-deb.sh):
 
 ```sh
 sudo apt install git meson ninja-build gcc g++ pkg-config \
   libglib2.0-dev libgusb-dev libgudev-1.0-dev libpixman-1-dev libssl-dev \
-  libopencv-features2d-dev libopencv-imgproc-dev libopencv-core-dev
-./build.sh
-sudo ./install.sh --psk /mnt/win/goodix-psk/goodix.psk --windows /mnt/win
+  libopencv-features2d-dev libopencv-imgproc-dev libopencv-core-dev \
+  libdbus-1-dev dpkg-dev fakeroot cargo
+bash packaging/debian/build-deb.sh --build
+sudo apt install ./packaging/debian/libfprint-goodix521d_1.94.10-1_amd64.deb
 ```
 
-`install.sh` puts the key and the calibration in `/etc/goodix-521d/` (root
-only, mode 600). It also installs libfprint into `/usr/local`, which takes
-precedence over the distribution's copy. Replace `/mnt/win` with wherever the
-Windows partition is mounted.
+The `.deb` installs `libfprint-2.so` into `/usr/local/lib/` with `/etc/ld.so.conf.d/goodix-521d.conf` and a `fprintd.service` `LD_LIBRARY_PATH` override so distro `libfprint-2-2` package dependencies stay intact.
 
-### 4. Enroll
+### From Source
 
 ```sh
-fprintd-enroll        # 32 presses, see below
-fprintd-verify
-sudo pam-auth-update --enable fprintd   # optional: fingerprint for sudo/login
+# Debian/Ubuntu build dependencies (install cargo as well for goodix521d-enroll):
+sudo apt install git meson ninja-build gcc g++ pkg-config \
+  libglib2.0-dev libgusb-dev libgudev-1.0-dev libpixman-1-dev libssl-dev \
+  libopencv-features2d-dev libopencv-imgproc-dev libopencv-core-dev \
+  libdbus-1-dev
+
+./build.sh
+sudo ./install.sh
 ```
 
-**Enrollment coverage is what makes matching work.** Each press only sees a
-small patch of the finger. Across the 32 presses, deliberately cover the whole
-fingertip: centre, tip, both edges, the lower part, and a few slightly rotated.
-Most failed matches are presses on an area the enrollment never saw.
+---
 
-## How it works
+## Quick Setup
 
-- **Link:** the sensor is the TLS 1.2 client (PSK-AES128-CBC-SHA256). The
-  driver checks the key against the hash the sensor reports, then sets up TLS
-  on in-memory BIOs. It uploads the config, built from a template with three
-  registers taken from the sensor's OTP, and captures at the DACs stored in
-  the OTP.
-- **Robust start:** a reply left over from an earlier session is drained and
-  the link retried. Resets are never used.
-- **Images:** at the capture DAC the empty sensor saturates, so a no-finger
-  frame can't serve as a background. Instead, the background is the per-pixel
-  median of all finger frames seen during enrollment, stored in the print and
-  subtracted from every later frame. A local mean is removed and the contrast
-  normalised before SIFT.
-- **Matching (`driver/sigfm.cpp`):**
-  - SIFT keypoints, then the Lowe ratio test (0.75);
-  - count pairs of matches whose relative distance and angle agree (5%);
-  - accept at 12 consistent pairs.
-  - Genuine overlapping presses score from about 15 up to several hundred.
-  - Other fingers score 0.
-- **Prints:** about 400 KB each. They hold the background and up to 3 frames
-  per enrollment press, and are stored by fprintd like any other print.
-- The USB work runs in a worker thread, one press at a time, and cancellation
-  is honoured between frames. That keeps fprintd responsive and the link in
-  step.
+### 1. Provision the TLS PSK (`/etc/goodix-521d/psk`, mode `0600`)
 
-## Files
+#### Option A: Linux-only offline recovery (recommended)
 
-| Path | |
+With your Windows partition mounted (e.g. at `/mnt/win`), `goodix521d-setup` reads the DPAPI blob from the sensor, decrypts it offline via `impacket`, verifies its SHA-256 against the sensor's MCU hash, and installs `/etc/goodix-521d/psk` (plus `otp.bin` if an `NLM1` block is present in `ProgramData/Goodix/goodix.dat`):
+
+```sh
+# Arch: sudo pacman -S python-pyusb impacket
+# Debian/Ubuntu: sudo apt install python3-usb python3-impacket
+sudo goodix521d-setup --windows /mnt/win
+# Or from a git checkout:
+sudo ./tools/goodix521d-setup --windows /mnt/win
+```
+
+#### Option B: Unseal on Windows
+
+1. Dump the sealed DPAPI blob and MCU hash on Linux:
+   ```sh
+   sudo systemctl stop fprintd
+   sudo python3 tools/read_sealed_key.py goodix-psk
+   ```
+2. Copy `goodix-psk/`, `tools/windows/unseal_psk.ps1`, and `tools/windows/run_child.cmd` to `C:\goodix-psk` on Windows and run in an **Administrator** PowerShell:
+   ```powershell
+   cd C:\goodix-psk
+   powershell -ExecutionPolicy Bypass -File .\unseal_psk.ps1
+   ```
+3. Install the unsealed `goodix.psk` on Linux:
+   ```sh
+   sudo goodix521d-setup --psk /mnt/win/goodix-psk/goodix.psk
+   ```
+
+#### Optional: `otp.bin` and DAC overrides
+
+`/etc/goodix-521d/otp.bin` is optional. When absent, the driver uses its generic MCU config table with capture DAC `0xc0` (`GOODIX521D_DAC_DEFAULT`). You can override the capture DAC (`0..0x1ff`) via:
+
+- `sudo goodix521d-setup --dac 0xc0` (writes `/etc/goodix-521d/dac`, mode `0600`), or
+- the `GOODIX_521D_DAC` environment variable (1 value or 4 comma/space-separated values).
+
+`tools/read_otp_sensor.py` can also query command `0xa6` from the sensor directly.
+
+### 2. Enroll Your Fingerprints (`goodix521d-enroll`)
+
+```sh
+sudo systemctl restart fprintd
+goodix521d-enroll
+```
+
+If no desktop Polkit authentication agent is active, run `sudo goodix521d-enroll`.
+
+```sh
+goodix521d-enroll --verify   # verify against an enrolled finger
+```
+
+Standard `fprintd-enroll` and `fprintd-verify` work as well.
+
+> [!TIP]
+> **Coverage across all 32 stages matters most.** Each press captures a small patch of the fingertip. Deliberately cover the center, tip, left/right edges, base, and slightly rotated angles across the 32 stages.
+
+### 3. PAM Integration (Password Fallback)
+
+On Arch Linux, [`tools/setup_pam.sh`](tools/setup_pam.sh) configures `pam_fprintd.so` for `hyprlock`, `greetd`, and `polkit-1` while preserving password fallback and one-time `.bak` backups:
+
+```sh
+sudo ./tools/setup_pam.sh
+# Or when installed from a package:
+sudo /usr/lib/goodix521d/setup_pam.sh
+# Restore backups:
+sudo /usr/lib/goodix521d/setup_pam.sh --uninstall
+```
+
+For `sudo` or custom PAM stacks (Debian/Ubuntu `pam-auth-update`, Fedora `authselect enable-feature with-fingerprint`), keep password fallback bounded with `max-tries=3 timeout=10`:
+
+```pam
+auth sufficient pam_fprintd.so max-tries=3 timeout=10
+```
+
+---
+
+## Project Layout
+
+| Path | Purpose |
 |---|---|
-| `driver/goodix521d.c` | the libfprint driver (USB, TLS, capture, enroll/verify/identify) |
-| `driver/goodix521d_config.c` | sensor config from the OTP calibration |
-| `driver/sigfm.cpp`, `sigfm.h` | the SIGFM matcher (OpenCV) |
-| `libfprint-v1.94.10.patch` | registers the driver in libfprint's build |
-| `build.sh`, `install.sh` | build against upstream libfprint, install key + calibration + library |
-| `tools/read_sealed_key.py` | read-only dump of the sealed key and its hash |
-| `tools/extract_otp.py` | copy the OTP calibration out of `goodix.dat` |
-| `tools/windows/` | unseal the key on Windows |
+| [`driver/`](driver/) | `libfprint` driver (`goodix521d.c`), MCU/DAC config (`goodix521d_config.{c,h}`), SIGFM v2 matcher (`sigfm.{cpp,h}`) |
+| [`enroll-tui/`](enroll-tui/) | Zero-crate Rust TUI (`goodix521d-enroll`) for guided enrollment & verification |
+| [`tools/`](tools/) | `goodix521d-setup`, offline Linux PSK recovery, OTP helpers, PAM helper, offline `harness.cpp`, Windows unseal scripts |
+| [`packaging/arch/`](packaging/arch/) | Arch Linux AUR `PKGBUILD`, `.install` hooks, and guide |
+| [`packaging/debian/`](packaging/debian/) | Debian/Ubuntu `.deb` builder (`build-deb.sh`) |
+| [`packaging/rpm/`](packaging/rpm/) | Fedora/COPR RPM spec (`libfprint-goodix521d.spec`) and guide |
+| [`.github/workflows/`](.github/workflows/) | CI (`ci.yml`) and tag release pipeline (`release.yml`) |
+| [`libfprint-v1.94.10.patch`](libfprint-v1.94.10.patch) | Registers `goodix521d` and OpenCV/OpenSSL dependencies in `libfprint` `v1.94.10` |
+| [`build.sh`](build.sh), [`install.sh`](install.sh) | Source build and `/usr/local/lib` installation scripts |
+
+---
 
 ## Uninstall
 
+If installed from source (`./install.sh`):
+
 ```sh
 sudo ninja -C libfprint/build uninstall && sudo ldconfig
-sudo rm -r /etc/goodix-521d
+sudo rm -f /usr/local/bin/goodix521d-enroll
+sudo rm -f /etc/ld.so.conf.d/goodix-521d.conf /etc/systemd/system/fprintd.service.d/override.conf
+sudo systemctl daemon-reload
+sudo rm -rf /etc/goodix-521d
 ```
+
+If installed via a distro package, uninstall `libfprint-goodix521d` / `libfprint-goodix521d-git` with your package manager (and reinstall distro `libfprint` on Arch/Fedora if needed).
+
+---
 
 ## Credits
 
-- [goodix-fp-linux-dev/goodix-fp-dump](https://github.com/goodix-fp-linux-dev/goodix-fp-dump):
-  the USB protocol and image format.
-- [goodix-fp-linux-dev/sigfm](https://github.com/goodix-fp-linux-dev/sigfm):
-  the matching algorithm (MIT).
-- [jitendradara12/goodix-5e0a](https://github.com/jitendradara12/goodix-5e0a)
-  and [its write-up](https://jitendra.is-a.dev/writings/goodix-blog/): getting
-  the DPAPI-sealed key out of Windows.
+- [goodix-fp-linux-dev/goodix-fp-dump](https://github.com/goodix-fp-linux-dev/goodix-fp-dump): the USB protocol and image format.
+- [goodix-fp-linux-dev/sigfm](https://github.com/goodix-fp-linux-dev/sigfm): the matching algorithm (MIT).
+- [jitendradara12/goodix-5e0a](https://github.com/jitendradara12/goodix-5e0a) and [its write-up](https://jitendra.is-a.dev/writings/goodix-blog/): getting the DPAPI-sealed key out of Windows.
 - [neodyme: fingerprint reversing](https://neodyme.io/en/blog/fingerprint_reversing/)
 - [libfprint](https://gitlab.freedesktop.org/libfprint/libfprint)
 
 ## License
 
-LGPL-2.1-or-later, like libfprint (see `LICENSE`).
+LGPL-2.1-or-later, like `libfprint` (see [`LICENSE`](LICENSE)).

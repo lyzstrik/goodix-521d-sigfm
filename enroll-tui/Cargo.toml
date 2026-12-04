@@ -1,0 +1,12 @@
+[package]
+name = "goodix521d-enroll"
+version = "0.1.0"
+edition = "2021"
+description = "Interactive TUI enrollment and verification tool for Goodix 27c6:521d fingerprint reader"
+license = "LGPL-2.1-or-later"
+
+[dependencies]
+
+[profile.release]
+strip = true
+opt-level = 2

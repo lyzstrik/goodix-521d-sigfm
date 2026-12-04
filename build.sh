@@ -27,5 +27,10 @@ if [ ! -d "$SRC/build" ]; then
 fi
 ninja -C "$SRC/build"
 
+if [ -f "$HERE/enroll-tui/Cargo.toml" ] && command -v cargo >/dev/null 2>&1; then
+    echo "Building goodix521d-enroll (Rust TUI)..."
+    cargo build --release --manifest-path "$HERE/enroll-tui/Cargo.toml"
+fi
+
 echo
 echo "Built $SRC/build/libfprint/libfprint-2.so. Next: sudo ./install.sh (see README)."

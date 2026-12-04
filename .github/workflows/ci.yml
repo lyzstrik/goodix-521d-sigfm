@@ -1,0 +1,132 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+jobs:
+  driver-build:
+    name: Driver & Offline Scorer
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install C/C++ build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            git meson ninja-build gcc g++ pkg-config \
+            libglib2.0-dev libgusb-dev libgudev-1.0-dev \
+            libpixman-1-dev libssl-dev \
+            libopencv-features2d-dev libopencv-imgproc-dev libopencv-core-dev
+
+      - name: Build patched libfprint v1.94.10
+        run: |
+          git clone --depth 1 --branch v1.94.10 \
+            https://gitlab.freedesktop.org/libfprint/libfprint.git libfprint
+          git -C libfprint apply "$GITHUB_WORKSPACE/libfprint-v1.94.10.patch"
+          mkdir -p libfprint/libfprint/drivers/goodix521d
+          cp driver/* libfprint/libfprint/drivers/goodix521d/
+          meson setup libfprint/build libfprint \
+            -Dintrospection=false \
+            -Ddoc=false \
+            -Dinstalled-tests=false \
+            -Dgtk-examples=false \
+            -Dudev_hwdb=disabled \
+            -Dudev_rules=disabled
+          ninja -C libfprint/build
+          test -f libfprint/build/libfprint/libfprint-2.so
+
+      - name: Build offline SIGFM harness
+        run: |
+          OPENCV_FLAGS=$(pkg-config --cflags --libs opencv4 2>/dev/null || echo "-I/usr/include/opencv4 -lopencv_features2d -lopencv_imgproc -lopencv_core")
+          g++ -O2 -Wall -Wextra tools/harness.cpp driver/sigfm.cpp $OPENCV_FLAGS -o harness
+          test -x ./harness
+
+  rust-tui:
+    name: Rust Enrollment TUI
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install D-Bus development headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libdbus-1-dev pkg-config
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: enroll-tui
+
+      - name: Check formatting
+        run: cargo fmt --manifest-path enroll-tui/Cargo.toml -- --check
+
+      - name: Run Clippy
+        run: cargo clippy --manifest-path enroll-tui/Cargo.toml --all-targets -- -D warnings
+
+      - name: Run unit tests
+        run: cargo test --manifest-path enroll-tui/Cargo.toml
+
+      - name: Build release binary
+        run: cargo build --release --manifest-path enroll-tui/Cargo.toml
+
+      - name: Smoke test CLI & completions
+        run: |
+          ./enroll-tui/target/release/goodix521d-enroll --help
+          ./enroll-tui/target/release/goodix521d-enroll --version
+          bash -n enroll-tui/completions/goodix521d-enroll.bash
+
+  lint-scripts:
+    name: Shell & Packaging Lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install shellcheck
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends shellcheck
+
+      - name: Check POSIX shell syntax
+        run: |
+          sh -n \
+            build.sh \
+            install.sh \
+            tools/goodix521d-setup \
+            tools/recover_psk_linux.sh \
+            tools/setup_pam.sh
+
+      - name: Check Bash packaging script syntax
+        run: |
+          bash -n \
+            packaging/arch/PKGBUILD \
+            packaging/arch/libfprint-goodix521d.install \
+            packaging/debian/build-deb.sh
+
+      - name: Run shellcheck
+        run: |
+          shellcheck -S error \
+            build.sh \
+            install.sh \
+            tools/goodix521d-setup \
+            tools/recover_psk_linux.sh \
+            tools/setup_pam.sh \
+            packaging/debian/build-deb.sh
+          shellcheck -S warning \
+            build.sh \
+            install.sh \
+            tools/goodix521d-setup \
+            tools/recover_psk_linux.sh \
+            tools/setup_pam.sh \
+            packaging/debian/build-deb.sh || true

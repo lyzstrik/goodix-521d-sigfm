@@ -1,0 +1,249 @@
+#!/bin/sh
+# Unified setup assistant for the Goodix 27c6:521d (GF5298) driver.
+#
+#   sudo goodix521d-setup --windows /mnt/win [--dac 0xc0]
+#   sudo goodix521d-setup --psk /path/to/goodix.psk [--otp /path/to/otp.bin] [--dac 0xc0]
+#
+# Works both from a git checkout (./tools/goodix521d-setup) and when installed
+# system-wide (/usr/bin/goodix521d-setup with helpers in /usr/lib/goodix521d/).
+set -eu
+
+DATA=/etc/goodix-521d
+SELF_DIR=$(cd "$(dirname "$0")" && pwd)
+
+WIN=
+PSK=
+OTP=
+DAC=
+
+usage() {
+    cat <<'EOF'
+Usage:
+  sudo goodix521d-setup --windows DIR [--otp FILE] [--dac VALUE]
+  sudo goodix521d-setup --psk FILE [--otp FILE] [--dac VALUE]
+  sudo goodix521d-setup --dac VALUE
+
+Options:
+  --windows DIR   Mounted Windows partition: read sealed DPAPI blob from the
+                  sensor, decrypt PSK offline with impacket, and extract
+                  otp.bin from ProgramData/Goodix/goodix.dat if present.
+  --psk FILE      Install a pre-unsealed 64-hex TLS PSK (e.g. from Windows).
+  --otp FILE      Install a 64-byte OTP calibration file (optional).
+  --dac VALUE     Write /etc/goodix-521d/dac override (hex 0x.. or dec, 0..0x1ff).
+  -h, --help      Show this help message.
+EOF
+}
+
+helper_path() {
+    if [ -f "$SELF_DIR/$1" ]; then
+        printf '%s\n' "$SELF_DIR/$1"
+    elif [ -f "/usr/lib/goodix521d/$1" ]; then
+        printf '%s\n' "/usr/lib/goodix521d/$1"
+    else
+        echo "error: missing helper script $1 (checked $SELF_DIR and /usr/lib/goodix521d)" >&2
+        exit 1
+    fi
+}
+
+install_psk_file() {
+    src=$1
+    [ -f "$src" ] || { echo "error: PSK file not found: $src" >&2; exit 1; }
+    hex=$(tr -d ' \r\n' < "$src")
+    case "$hex" in
+        ''|*[!0-9a-fA-F]*) echo "error: $src is not valid hex" >&2; exit 1 ;;
+    esac
+    [ "${#hex}" -eq 64 ] || {
+        echo "error: $src: expected 64 hex digits (got ${#hex})" >&2
+        exit 1
+    }
+    install -d -m 700 -o root -g root "$DATA"
+    (umask 077; printf '%s\n' "$hex" > "$DATA/psk")
+    chown root:root "$DATA/psk"
+    chmod 600 "$DATA/psk"
+    echo "[+] Installed $DATA/psk"
+}
+
+install_otp_file() {
+    src=$1
+    [ -f "$src" ] || { echo "error: OTP file not found: $src" >&2; exit 1; }
+    size=$(wc -c < "$src" | tr -d ' ')
+    [ "$size" -eq 64 ] || {
+        echo "error: $src: expected 64 bytes (got $size)" >&2
+        exit 1
+    }
+    install -d -m 700 -o root -g root "$DATA"
+    install -m 600 -o root -g root "$src" "$DATA/otp.bin"
+    echo "[+] Installed $DATA/otp.bin"
+}
+
+validate_and_install_dac() {
+    raw=$1
+    case "$raw" in
+        0[xX][0-9a-fA-F]*)
+            hexpart=${raw#??}
+            case "$hexpart" in
+                *[!0-9a-fA-F]*)
+                    echo "error: invalid DAC value '$raw' (expected hex/dec 0..0x1ff)" >&2
+                    exit 1
+                    ;;
+            esac
+            [ "${#hexpart}" -le 4 ] || {
+                echo "error: DAC '$raw' out of range (expected 0..0x1ff)" >&2
+                exit 1
+            }
+            val=$((raw))
+            ;;
+        [0-9]*)
+            case "$raw" in
+                *[!0-9]*)
+                    echo "error: invalid DAC value '$raw' (expected hex/dec 0..0x1ff)" >&2
+                    exit 1
+                    ;;
+            esac
+            dec=$raw
+            while [ "${#dec}" -gt 1 ] && [ "${dec#0}" != "$dec" ]; do
+                dec=${dec#0}
+            done
+            [ "${#dec}" -le 4 ] || {
+                echo "error: DAC '$raw' out of range (expected 0..0x1ff)" >&2
+                exit 1
+            }
+            val=$((dec))
+            ;;
+        *)
+            echo "error: invalid DAC value '$raw' (expected hex/dec 0..0x1ff)" >&2
+            exit 1
+            ;;
+    esac
+
+    if [ "$val" -lt 0 ] || [ "$val" -gt 511 ]; then
+        echo "error: DAC '$raw' out of range (expected 0..0x1ff)" >&2
+        exit 1
+    fi
+
+    install -d -m 700 -o root -g root "$DATA"
+    (umask 077; printf '0x%x\n' "$val" > "$DATA/dac")
+    chown root:root "$DATA/dac"
+    chmod 600 "$DATA/dac"
+    echo "[+] Installed $DATA/dac ($(printf '0x%x' "$val"))"
+}
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --windows)
+            [ $# -ge 2 ] || { echo "error: missing argument for $1" >&2; exit 2; }
+            WIN=$2; shift 2
+            ;;
+        --psk)
+            [ $# -ge 2 ] || { echo "error: missing argument for $1" >&2; exit 2; }
+            PSK=$2; shift 2
+            ;;
+        --otp)
+            [ $# -ge 2 ] || { echo "error: missing argument for $1" >&2; exit 2; }
+            OTP=$2; shift 2
+            ;;
+        --dac)
+            [ $# -ge 2 ] || { echo "error: missing argument for $1" >&2; exit 2; }
+            DAC=$2; shift 2
+            ;;
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        *)
+            echo "error: unknown option $1" >&2
+            usage >&2
+            exit 2
+            ;;
+    esac
+done
+
+if [ -z "$WIN$PSK$OTP$DAC" ]; then
+    usage >&2
+    exit 2
+fi
+
+if [ -n "$WIN" ] && [ -n "$PSK" ]; then
+    echo "error: --windows and --psk cannot be used together" >&2
+    exit 2
+fi
+
+[ "$(id -u)" = 0 ] || { echo "run as root: sudo $0 ..." >&2; exit 1; }
+
+if [ -n "$WIN" ]; then
+    [ -d "$WIN" ] || { echo "error: Windows directory not found: $WIN" >&2; exit 1; }
+
+    command -v python3 >/dev/null 2>&1 || {
+        echo "error: python3 is required for --windows mode" >&2
+        exit 1
+    }
+    python3 -c 'import usb.core' 2>/dev/null || {
+        echo "error: python pyusb is required (Arch: python-pyusb, Debian/Ubuntu: python3-usb)" >&2
+        exit 1
+    }
+    python3 -c 'import impacket' 2>/dev/null || {
+        echo "error: python impacket is required (Arch: impacket, or pip install impacket)" >&2
+        exit 1
+    }
+
+    READ_SEALED_KEY=$(helper_path read_sealed_key.py)
+    RECOVER_PSK=$(helper_path recover_psk_linux.sh)
+    EXTRACT_OTP=$(helper_path extract_otp.py)
+
+    if command -v systemctl >/dev/null 2>&1; then
+        systemctl stop fprintd 2>/dev/null || true
+    fi
+
+    TMP=$(mktemp -d)
+    chmod 700 "$TMP"
+    cleanup() {
+        rm -rf "$TMP"
+    }
+    trap cleanup EXIT
+    trap 'cleanup; exit 130' INT
+    trap 'cleanup; exit 143' TERM
+
+    echo "[*] Reading sealed key and MCU hash from sensor..."
+    python3 "$READ_SEALED_KEY" "$TMP"
+
+    echo "[*] Recovering TLS PSK offline from $WIN..."
+    sh "$RECOVER_PSK" "$WIN" "$TMP"
+
+    install_psk_file "$TMP/goodix.psk"
+
+    if [ -z "$OTP" ]; then
+        GOODIX_DAT=$WIN/ProgramData/Goodix/goodix.dat
+        if [ -f "$GOODIX_DAT" ]; then
+            if python3 "$EXTRACT_OTP" "$GOODIX_DAT" "$TMP/otp.bin" 2>/dev/null; then
+                install_otp_file "$TMP/otp.bin"
+            else
+                echo "[*] Note: $GOODIX_DAT has no NLM1 calibration block; skipping otp.bin (generic DAC 0xc0 fallback will be used)"
+            fi
+        else
+            echo "[*] Note: $GOODIX_DAT not found; skipping otp.bin (generic DAC 0xc0 fallback will be used)"
+        fi
+    fi
+elif [ -n "$PSK" ]; then
+    install_psk_file "$PSK"
+fi
+
+if [ -n "$OTP" ]; then
+    install_otp_file "$OTP"
+fi
+
+if [ -n "$DAC" ]; then
+    validate_and_install_dac "$DAC"
+fi
+
+if [ ! -f "$DATA/psk" ]; then
+    echo "warning: $DATA/psk is not installed yet; sensor will not work until PSK is configured" >&2
+fi
+
+if command -v systemctl >/dev/null 2>&1; then
+    systemctl restart fprintd 2>/dev/null || true
+fi
+
+echo
+echo "Setup complete. Next step:"
+echo "  goodix521d-enroll"
+echo "(Use 'sudo goodix521d-enroll' if no desktop Polkit agent is running.)"

@@ -82,7 +82,25 @@ goodix521d_build_config (const uint8_t otp[GOODIX521D_OTP_LEN],
   uint8_t x;
 
   if (memcmp (otp, "NLM1", 4) != 0)
-    return -1;
+    {
+      /* No per-unit NLM1 OTP (newer Windows drivers cache it in a form that
+       * doesn't carry the raw block, and the sensor won't hand it over in the
+       * clear). Fall back to the generic Windows config table and DAC 0xc0,
+       * where a finger sits mid-range (~1700-2000) without saturation while
+       * the empty sensor stays pinned near 4095 (> LIFTED_LEVEL).
+       * Empty-sensor auto-DAC calibration in sensor_init is intentionally
+       * avoided: at 0xc0 the empty sensor is still >93% saturated, and an
+       * open-time sweep would miscalibrate if a finger is already touching. */
+      memcpy (config, config_template, GOODIX521D_CONFIG_LEN);
+      if (set_register (config, 4, 0x5c, 0x00e8) < 0 ||
+          set_register (config, 2, 0x5c, 0x00ea) < 0 ||
+          set_register (config, 2, 0x82, 0x0880) < 0)
+        return -1;
+      wr16 (config + 0xfe, config_checksum (config));
+      for (int i = 0; i < 4; i++)
+        dacs[i] = GOODIX521D_DAC_DEFAULT;
+      return 0;
+    }
 
   tcode = otp[0x1b] ? otp[0x1b] * 2 : 0;
   fdt_tcode = otp[0x20];

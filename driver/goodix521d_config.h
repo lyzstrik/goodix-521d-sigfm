@@ -14,6 +14,8 @@
 
 #define GOODIX521D_OTP_LEN 64
 #define GOODIX521D_CONFIG_LEN 256
+#define GOODIX521D_DAC_DEFAULT 0xc0
+#define GOODIX521D_DAC_MAX 0x1ff
 
 /* Fill the 256-byte MCU config and the four image DACs from the OTP.
  * Returns 0 on success, -1 if the OTP or template is not as expected. */

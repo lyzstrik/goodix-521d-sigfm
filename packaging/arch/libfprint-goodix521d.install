@@ -1,0 +1,33 @@
+post_install() {
+  cat <<'EOF'
+==> goodix521d post-install setup:
+  1. Extract and install your sensor's TLS PSK (and OTP calibration):
+       sudo goodix521d-setup --windows /mnt/win
+     Or unseal on Windows using the scripts in /usr/share/goodix521d/windows/,
+     then install the resulting key on Linux:
+       sudo goodix521d-setup --psk goodix.psk
+
+  2. Restart fprintd and enroll your fingerprint:
+       sudo systemctl restart fprintd && goodix521d-enroll
+     (Use `sudo goodix521d-enroll` if no desktop Polkit agent is running.)
+
+  3. Optional PAM integration (this package never edits /etc/pam.d/ automatically):
+       sudo /usr/lib/goodix521d/setup_pam.sh
+
+  Note: If upgrading from a manual /usr/local/lib install, remove old overrides
+  so systemd/fprintd loads /usr/lib/libfprint-2.so.2:
+    sudo rm -f /usr/local/lib/libfprint-2.so*
+    sudo rm -f /etc/ld.so.conf.d/goodix-521d.conf
+    sudo rm -f /etc/systemd/system/fprintd.service.d/override.conf
+    sudo ldconfig && sudo systemctl daemon-reload && sudo systemctl restart fprintd
+EOF
+}
+
+post_upgrade() {
+  cat <<'EOF'
+==> Restart fprintd after upgrading:
+      sudo systemctl restart fprintd
+    If the driver's PRINT_VERSION changed, delete old prints and re-enroll:
+      fprintd-delete "$USER" && goodix521d-enroll
+EOF
+}

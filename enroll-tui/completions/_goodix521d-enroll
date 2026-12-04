@@ -1,0 +1,32 @@
+#compdef goodix521d-enroll
+
+_goodix521d_enroll_fingers() {
+    local -a fingers
+    fingers=(
+        'left-little-finger:Left little finger'
+        'left-ring-finger:Left ring finger'
+        'left-middle-finger:Left middle finger'
+        'left-index-finger:Left index finger'
+        'left-thumb:Left thumb'
+        'right-thumb:Right thumb'
+        'right-index-finger:Right index finger'
+        'right-middle-finger:Right middle finger'
+        'right-ring-finger:Right ring finger'
+        'right-little-finger:Right little finger'
+        'any:Any enrolled finger (with --verify)'
+    )
+    _describe 'finger' fingers
+}
+
+_goodix521d-enroll() {
+    _arguments -s \
+        '--finger=[Finger to enroll or verify]:finger:_goodix521d_enroll_fingers' \
+        '--user=[Target username]:user:_users' \
+        '--replace[Delete existing print for the selected finger first]' \
+        '--delete-all[Delete all prints for the user before enrolling]' \
+        '--verify[Verify an enrolled fingerprint]' \
+        '(-h --help)'{-h,--help}'[Show help]' \
+        '(-V --version)'{-V,--version}'[Show version]'
+}
+
+_goodix521d-enroll "$@"

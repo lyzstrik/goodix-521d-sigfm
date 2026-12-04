@@ -1,0 +1,96 @@
+# Maintainer: lyzstrik <c.jeammot@gmail.com>
+
+pkgname=libfprint-goodix521d-git
+pkgver=1.94.10.r0.g0000000
+pkgrel=1
+pkgdesc='Fingerprint reader library with Goodix 27c6:521d SIGFM driver and enrollment TUI'
+arch=('x86_64')
+url='https://github.com/lyzstrik/goodix-521d-sigfm'
+license=('LGPL-2.1-or-later')
+groups=('fprint')
+depends=(
+  'dbus'
+  'glib2'
+  'glibc'
+  'libgudev'
+  'libgusb'
+  'opencv'
+  'openssl'
+  'pixman'
+)
+makedepends=(
+  'cargo'
+  'git'
+  'gobject-introspection'
+  'meson'
+  'ninja'
+  'systemd'
+)
+optdepends=(
+  'fprintd: D-Bus daemon for fingerprint authentication'
+  'python-pyusb: read sealed PSK blob from sensor via goodix521d-setup'
+  'impacket: recover Goodix TLS PSK offline from a mounted Windows partition'
+)
+provides=('libfprint' 'libfprint-2.so=2-64')
+conflicts=('libfprint')
+install=libfprint-goodix521d.install
+source=(
+  'libfprint::git+https://gitlab.freedesktop.org/libfprint/libfprint.git#tag=v1.94.10'
+  'goodix521d::git+https://github.com/lyzstrik/goodix-521d-sigfm.git'
+)
+sha256sums=('SKIP' 'SKIP')
+
+pkgver() {
+  cd goodix521d
+  printf "1.94.10.r%s.g%s" "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)"
+}
+
+prepare() {
+  git -C libfprint apply "$srcdir/goodix521d/libfprint-v1.94.10.patch"
+  mkdir -p libfprint/libfprint/drivers/goodix521d
+  cp -r goodix521d/driver/* libfprint/libfprint/drivers/goodix521d/
+}
+
+build() {
+  arch-meson libfprint build \
+    -Ddoc=false \
+    -Dinstalled-tests=false \
+    -Dgtk-examples=false
+  meson compile -C build
+
+  if command -v rustup >/dev/null 2>&1; then
+    export RUSTUP_TOOLCHAIN=stable
+  fi
+  export CARGO_TARGET_DIR="$srcdir/target"
+  cargo build --release --manifest-path goodix521d/enroll-tui/Cargo.toml
+}
+
+package() {
+  meson install -C build --destdir "$pkgdir"
+
+  install -Dm755 "$srcdir/target/release/goodix521d-enroll" \
+    "$pkgdir/usr/bin/goodix521d-enroll"
+  install -Dm755 goodix521d/tools/goodix521d-setup \
+    "$pkgdir/usr/bin/goodix521d-setup"
+
+  install -Dm644 goodix521d/enroll-tui/completions/goodix521d-enroll.bash \
+    "$pkgdir/usr/share/bash-completion/completions/goodix521d-enroll"
+  install -Dm644 goodix521d/enroll-tui/completions/_goodix521d-enroll \
+    "$pkgdir/usr/share/zsh/site-functions/_goodix521d-enroll"
+  install -Dm644 goodix521d/enroll-tui/completions/goodix521d-enroll.fish \
+    "$pkgdir/usr/share/fish/vendor_completions.d/goodix521d-enroll.fish"
+
+  install -Dm755 -t "$pkgdir/usr/lib/goodix521d" \
+    goodix521d/tools/read_sealed_key.py \
+    goodix521d/tools/extract_otp.py \
+    goodix521d/tools/read_otp_sensor.py \
+    goodix521d/tools/recover_psk_linux.sh \
+    goodix521d/tools/setup_pam.sh
+
+  install -Dm644 -t "$pkgdir/usr/share/goodix521d/windows" \
+    goodix521d/tools/windows/unseal_psk.ps1 \
+    goodix521d/tools/windows/run_child.cmd
+
+  install -Dm644 goodix521d/LICENSE \
+    "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
