@@ -54,7 +54,7 @@ jobs:
       - name: Install Arch build dependencies
         run: |
           pacman -Syu --noconfirm --needed \
-            git meson ninja rust gobject-introspection systemd \
+            git glib2-devel meson ninja rust gobject-introspection systemd \
             glib2 libgudev libgusb openssl pixman opencv dbus
 
       - name: Checkout repository

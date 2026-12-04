@@ -21,6 +21,7 @@ depends=(
 makedepends=(
   'cargo'
   'git'
+  'glib2-devel'
   'gobject-introspection'
   'meson'
   'ninja'
