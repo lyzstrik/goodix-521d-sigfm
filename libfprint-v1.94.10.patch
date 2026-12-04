@@ -54,24 +54,36 @@ index 14fb11f..b784c42 100644
      'elanspi' : [ 'udev' ],
      'virtual_image'          : [ 'virtual' ],
      'virtual_device'         : [ 'virtual' ],
-@@ -273,6 +275,26 @@ foreach i : driver_helpers
+@@ -273,6 +275,38 @@ foreach i : driver_helpers
          endif
  
          optional_deps += openssl_dep
 +    elif i == 'opencv'
-+        # SIFT lives in features2d (OpenCV >= 4.4). Distributions only ship
-+        # opencv4.pc with the full -dev metapackage, so fall back to the
-+        # three libraries the matcher needs.
-+        opencv_dep = dependency(['opencv4', 'opencv5'], version: '>= 4.4', required: false)
-+        if not opencv_dep.found()
-+            opencv_libs = []
-+            foreach lib : [ 'opencv_features2d', 'opencv_imgproc', 'opencv_core' ]
-+                opencv_libs += cpp.find_library(lib, required: false)
-+            endforeach
++        # SIFT lives in features2d (OpenCV 4.x) or features (OpenCV 5.x).
++        # Link only the three libraries SIGFM uses instead of every module
++        # listed in opencv4.pc/opencv5.pc (which pull in optional Qt/VTK/HDF5).
++        opencv_pc = dependency(['opencv4', 'opencv5'], version: '>= 4.4', required: false)
++        opencv_feat = cpp.find_library('opencv_features2d', required: false)
++        if not opencv_feat.found()
++            opencv_feat = cpp.find_library('opencv_features', required: false)
++        endif
++        opencv_libs = [
++            opencv_feat,
++            cpp.find_library('opencv_imgproc', required: false),
++            cpp.find_library('opencv_core', required: false),
++        ]
++        if opencv_pc.found()
++            opencv_hdr = opencv_pc.partial_dependency(compile_args: true, includes: true)
++            if opencv_libs[0].found() and opencv_libs[1].found() and opencv_libs[2].found()
++                opencv_dep = declare_dependency(dependencies: [ opencv_hdr ] + opencv_libs)
++            else
++                opencv_dep = opencv_pc
++            endif
++        else
 +            opencv_inc = get_option('opencv_includedir')
-+            if not opencv_libs[0].found() or not cpp.has_header('opencv2/features2d.hpp',
++            if not opencv_libs[0].found() or not opencv_libs[1].found() or not opencv_libs[2].found() or not cpp.has_header('opencv2/features2d.hpp',
 +                    args: '-I' + opencv_inc)
-+                error('OpenCV (core, imgproc, features2d) is required for @0@'.format(driver))
++                error('OpenCV (core, imgproc, features2d/features) is required for @0@'.format(driver))
 +            endif
 +            opencv_dep = declare_dependency(dependencies: opencv_libs,
 +                compile_args: '-I' + opencv_inc)
