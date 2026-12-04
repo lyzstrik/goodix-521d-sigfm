@@ -39,20 +39,33 @@
 
 ## Installation
 
-### Arch Linux (AUR)
+### Arch Linux (Prebuilt Package / PKGBUILD)
 
-Build and install `libfprint-goodix521d-git` using [`packaging/arch/PKGBUILD`](packaging/arch/PKGBUILD) (see [`packaging/arch/README.md`](packaging/arch/README.md) for AUR publishing and migration notes):
+#### Option 1: One-command prebuilt install (recommended)
+
+Download and install the prebuilt `.pkg.tar.zst` directly from [GitHub Releases](https://github.com/lyzstrik/goodix-521d-sigfm/releases/latest) (replaces stock `libfprint` cleanly in `/usr/lib/`):
+
+```sh
+URL=$(curl -s https://api.github.com/repos/lyzstrik/goodix-521d-sigfm/releases/latest \
+  | grep -o 'https://[^"]*\.pkg\.tar\.zst' | head -n1)
+sudo pacman -U "$URL"
+```
+
+Or download `libfprint-goodix521d-git-*.pkg.tar.zst` manually from [Releases](https://github.com/lyzstrik/goodix-521d-sigfm/releases) and run:
+
+```sh
+sudo pacman -U ./libfprint-goodix521d-git-*.pkg.tar.zst
+```
+
+#### Option 2: Build locally with `makepkg`
 
 ```sh
 git clone https://github.com/lyzstrik/goodix-521d-sigfm.git
-cd goodix-521d-sigfm
-mkdir -p /tmp/goodix521d-aur
-cp packaging/arch/PKGBUILD packaging/arch/libfprint-goodix521d.install /tmp/goodix521d-aur/
-cd /tmp/goodix521d-aur
+cd goodix-521d-sigfm/packaging/arch
 makepkg -si
 ```
 
-This installs the patched `libfprint-2.so` into `/usr/lib/`, `goodix521d-enroll` and `goodix521d-setup` into `/usr/bin/`, and helper scripts under `/usr/lib/goodix521d/`.
+Both methods install the patched `libfprint-2.so` into `/usr/lib/`, `goodix521d-enroll` and `goodix521d-setup` into `/usr/bin/`, shell completions for `bash`/`zsh`/`fish`, and helper scripts under `/usr/lib/goodix521d/`. (See [`packaging/arch/README.md`](packaging/arch/README.md) for AUR notes and migrating off a manual `/usr/local/lib` install.)
 
 ### Fedora / RPM (COPR / `rpmbuild`)
 
@@ -130,6 +143,17 @@ sudo ./tools/goodix521d-setup --windows /mnt/win
    ```sh
    sudo goodix521d-setup --psk /mnt/win/goodix-psk/goodix.psk
    ```
+
+#### Option C: Linux-only machine (no Windows partition installed)
+
+On `27c6:521d` (`GFUSB_GM168SEC_APP_10019`), the sensor's per-unit TLS PSK is provisioned through Goodix's Windows driver (`Wbdi.dll`). Direct Linux PSK flashing is intentionally unsupported here because flash writes and MCU resets risk bricking this chip.
+
+If Windows was already wiped, you can still provision and extract a valid PSK safely **without dual-booting**:
+
+1. Boot a temporary Windows 10/11 VM (QEMU/KVM + libvirt or VirtualBox) with **USB passthrough** of device `27c6:521d` (or boot a temporary Windows-to-Go USB drive).
+2. Install the official Goodix fingerprint driver inside the VM so it initializes the sensor and seals a fresh PSK.
+3. Run `tools/windows/unseal_psk.ps1` inside the VM (as Administrator) to extract `goodix.psk` (use the `dpapi_blob.bin` + `mcu_hash.txt` dumped on Linux via `read_sealed_key.py` after the VM initializes the sensor).
+4. Copy `goodix.psk` back to Linux, run `sudo goodix521d-setup --psk goodix.psk`, keep a safe backup of `goodix.psk`, and delete the VM.
 
 #### Optional: `otp.bin` and DAC overrides
 

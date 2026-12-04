@@ -10,8 +10,8 @@ permissions:
   contents: write
 
 jobs:
-  release:
-    name: Build & Publish Release
+  build-debian:
+    name: Build Debian Package & TUI Binary
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -35,17 +35,76 @@ jobs:
 
       - name: Build Debian package
         run: |
-          mkdir -p dist
-          bash packaging/debian/build-deb.sh --outdir dist
+          mkdir -p dist-deb
+          bash packaging/debian/build-deb.sh --outdir dist-deb
+          cp enroll-tui/target/release/goodix521d-enroll dist-deb/goodix521d-enroll-linux-x86_64
 
-      - name: Bundle release artifacts and SHA256SUMS
+      - name: Upload Debian artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: debian-artifacts
+          path: dist-deb/*
+
+  build-arch:
+    name: Build Arch Linux Package
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:base-devel
+    steps:
+      - name: Install Arch build dependencies
         run: |
-          cp enroll-tui/target/release/goodix521d-enroll dist/goodix521d-enroll-linux-x86_64
+          pacman -Syu --noconfirm --needed \
+            git meson ninja rust gobject-introspection systemd \
+            glib2 libgudev libgusb openssl pixman opencv dbus
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Build .pkg.tar.zst via makepkg
+        run: |
+          useradd -m builder
+          mkdir -p /tmp/arch-build dist-arch
+          cp packaging/arch/PKGBUILD packaging/arch/libfprint-goodix521d.install /tmp/arch-build/
+          # Build the exact checked-out commit instead of fetching remote HEAD
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          sed -i "s|https://github.com/lyzstrik/goodix-521d-sigfm.git|file://$GITHUB_WORKSPACE|" /tmp/arch-build/PKGBUILD
+          chown -R builder:builder /tmp/arch-build
+          su - builder -c "cd /tmp/arch-build && makepkg --noconfirm --skippgpcheck"
+          cp /tmp/arch-build/libfprint-goodix521d-git-*.pkg.tar.zst dist-arch/
+          ls -lh dist-arch
+
+      - name: Upload Arch artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: arch-artifacts
+          path: dist-arch/*.pkg.tar.zst
+
+  publish:
+    name: Publish GitHub Release
+    needs: [build-debian, build-arch]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Debian artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: debian-artifacts
+          path: dist
+
+      - name: Download Arch artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: arch-artifacts
+          path: dist
+
+      - name: Generate SHA256SUMS
+        run: |
           (cd dist && sha256sum * > SHA256SUMS)
           ls -lh dist
           cat dist/SHA256SUMS
 
-      - name: Upload workflow artifacts
+      - name: Upload combined release artifacts
         uses: actions/upload-artifact@v4
         with:
           name: goodix521d-release-artifacts

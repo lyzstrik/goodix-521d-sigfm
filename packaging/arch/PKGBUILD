@@ -33,6 +33,7 @@ optdepends=(
 )
 provides=('libfprint' 'libfprint-2.so=2-64')
 conflicts=('libfprint')
+options=('!debug')
 install=libfprint-goodix521d.install
 source=(
   'libfprint::git+https://gitlab.freedesktop.org/libfprint/libfprint.git#tag=v1.94.10'
