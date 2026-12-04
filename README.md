@@ -144,7 +144,10 @@ sudo ./tools/goodix521d-setup --windows /mnt/win
    sudo goodix521d-setup --psk /mnt/win/goodix-psk/goodix.psk
    ```
 
-#### Option C: Linux-only machine (no Windows partition — automated Docker KVM)
+#### Option C: Linux-only machine (no Windows partition — experimental Docker KVM)
+
+> [!WARNING]
+> **Experimental — Linux-only machines only.** Do **not** run this on a dual-boot machine where you still use fingerprint login in Windows: initializing the sensor inside a disposable Windows VM provisions a new PSK and **overwrites the existing Windows PSK**, breaking fingerprint authentication on your real Windows install until re-initialized there. If you have a Windows partition, use **Option A** instead.
 
 On `27c6:521d` (`GFUSB_GM168SEC_APP_10019`), the sensor's per-unit TLS PSK is provisioned through Goodix's Windows driver (`Wbdi.dll`). Direct Linux PSK flashing is intentionally unsupported here because flash writes and MCU resets risk bricking this chip.
 
@@ -196,7 +199,7 @@ Standard `fprintd-enroll` and `fprintd-verify` work as well.
 
 ### 3. PAM Integration (Password Fallback)
 
-On Arch Linux, [`tools/setup_pam.sh`](tools/setup_pam.sh) configures `pam_fprintd.so` for `hyprlock`, `greetd`, and `polkit-1` while preserving password fallback and one-time `.bak` backups:
+On Arch Linux, [`tools/setup_pam.sh`](tools/setup_pam.sh) configures `pam_fprintd.so max-tries=3 timeout=10` for `sudo`, `hyprlock`, `greetd`, and `polkit-1` while preserving password fallback and one-time `.bak` backups:
 
 ```sh
 sudo ./tools/setup_pam.sh
@@ -220,7 +223,7 @@ auth sufficient pam_fprintd.so max-tries=3 timeout=10
 |---|---|
 | [`driver/`](driver/) | `libfprint` driver (`goodix521d.c`), MCU/DAC config (`goodix521d_config.{c,h}`), SIGFM v2 matcher (`sigfm.{cpp,h}`) |
 | [`enroll-tui/`](enroll-tui/) | Zero-crate Rust TUI (`goodix521d-enroll`) for guided enrollment & verification |
-| [`tools/`](tools/) | `goodix521d-setup`, offline Linux PSK recovery, OTP helpers, PAM helper, offline `harness.cpp`, Windows unseal scripts |
+| [`tools/`](tools/) | `goodix521d-setup`, offline Linux PSK recovery, disposable Docker Windows provisioning (`provision_psk_docker.sh`), OTP helpers, PAM helper, offline `harness.cpp`, Windows unseal scripts |
 | [`packaging/arch/`](packaging/arch/) | Arch Linux AUR `PKGBUILD`, `.install` hooks, and guide |
 | [`packaging/debian/`](packaging/debian/) | Debian/Ubuntu `.deb` builder (`build-deb.sh`) |
 | [`packaging/rpm/`](packaging/rpm/) | Fedora/COPR RPM spec (`libfprint-goodix521d.spec`) and guide |
@@ -236,7 +239,10 @@ If installed from source (`./install.sh`):
 
 ```sh
 sudo ninja -C libfprint/build uninstall && sudo ldconfig
-sudo rm -f /usr/local/bin/goodix521d-enroll
+sudo rm -f /usr/local/bin/goodix521d-enroll \
+  /usr/local/share/bash-completion/completions/goodix521d-enroll \
+  /usr/local/share/zsh/site-functions/_goodix521d-enroll \
+  /usr/local/share/fish/vendor_completions.d/goodix521d-enroll.fish
 sudo rm -f /etc/ld.so.conf.d/goodix-521d.conf /etc/systemd/system/fprintd.service.d/override.conf
 sudo systemctl daemon-reload
 sudo rm -rf /etc/goodix-521d

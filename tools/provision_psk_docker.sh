@@ -43,6 +43,11 @@ Usage:
 Provision and extract the Goodix 27c6:521d TLS PSK without a Windows dual-boot
 by running a disposable dockurr/windows KVM container with USB passthrough.
 
+WARNING (experimental): Do NOT run this if you have a working Windows dual-boot
+and want to keep fingerprint login there — initializing the sensor in a new VM
+overwrites the sensor's existing PSK. Use 'goodix521d-setup --windows /mnt/win'
+for dual-boot machines instead.
+
 Options:
   --driver-dir DIR   Folder containing extracted Goodix Windows driver files
                      (.inf/.sys/.dll); auto-installed via pnputil on first boot
@@ -193,6 +198,9 @@ BAT
 
     docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
 
+    echo "[!] WARNING: Initializing the sensor in this disposable VM will overwrite"
+    echo "    any existing Windows dual-boot PSK (use goodix521d-setup --windows /mnt/win"
+    echo "    instead if you still use fingerprint login on a Windows partition)."
     echo "[*] Starting disposable Windows ($WIN_VERSION) KVM container with USB passthrough (27c6:521d)..."
     echo "    First run downloads the Windows ISO (~4-5 GB) and installs unattended (~5-8 min)."
     docker run -d \
