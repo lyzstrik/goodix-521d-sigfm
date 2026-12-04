@@ -91,6 +91,7 @@ install -Dm755 -t %{buildroot}%{_prefix}/lib/goodix521d \
     goodix-src/tools/extract_otp.py \
     goodix-src/tools/read_otp_sensor.py \
     goodix-src/tools/recover_psk_linux.sh \
+    goodix-src/tools/provision_psk_docker.sh \
     goodix-src/tools/setup_pam.sh
 
 install -Dm644 -t %{buildroot}%{_datadir}/goodix521d/windows \
@@ -116,6 +117,7 @@ install -Dm644 -t %{buildroot}%{_datadir}/goodix521d/windows \
 %{_prefix}/lib/goodix521d/extract_otp.py
 %{_prefix}/lib/goodix521d/read_otp_sensor.py
 %{_prefix}/lib/goodix521d/recover_psk_linux.sh
+%{_prefix}/lib/goodix521d/provision_psk_docker.sh
 %{_prefix}/lib/goodix521d/setup_pam.sh
 %dir %{_datadir}/goodix521d
 %dir %{_datadir}/goodix521d/windows

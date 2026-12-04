@@ -120,6 +120,7 @@ install -m 755 -t "$STAGE/usr/lib/goodix521d" \
     "$ROOT/tools/extract_otp.py" \
     "$ROOT/tools/read_otp_sensor.py" \
     "$ROOT/tools/recover_psk_linux.sh" \
+    "$ROOT/tools/provision_psk_docker.sh" \
     "$ROOT/tools/setup_pam.sh"
 
 install -m 644 -t "$STAGE/usr/share/goodix521d/windows" \

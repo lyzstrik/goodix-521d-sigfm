@@ -87,6 +87,7 @@ package() {
     goodix521d/tools/extract_otp.py \
     goodix521d/tools/read_otp_sensor.py \
     goodix521d/tools/recover_psk_linux.sh \
+    goodix521d/tools/provision_psk_docker.sh \
     goodix521d/tools/setup_pam.sh
 
   install -Dm644 -t "$pkgdir/usr/share/goodix521d/windows" \

@@ -144,16 +144,28 @@ sudo ./tools/goodix521d-setup --windows /mnt/win
    sudo goodix521d-setup --psk /mnt/win/goodix-psk/goodix.psk
    ```
 
-#### Option C: Linux-only machine (no Windows partition installed)
+#### Option C: Linux-only machine (no Windows partition — automated Docker KVM)
 
 On `27c6:521d` (`GFUSB_GM168SEC_APP_10019`), the sensor's per-unit TLS PSK is provisioned through Goodix's Windows driver (`Wbdi.dll`). Direct Linux PSK flashing is intentionally unsupported here because flash writes and MCU resets risk bricking this chip.
 
-If Windows was already wiped, you can still provision and extract a valid PSK safely **without dual-booting**:
+If you do not have Windows installed, [`tools/provision_psk_docker.sh`](tools/provision_psk_docker.sh) automates the entire lifecycle using a disposable [`dockurr/windows`](https://github.com/dockur/windows) KVM container (Windows 10 Enterprise LTSC) with USB passthrough:
 
-1. Boot a temporary Windows 10/11 VM (QEMU/KVM + libvirt or VirtualBox) with **USB passthrough** of device `27c6:521d` (or boot a temporary Windows-to-Go USB drive).
-2. Install the official Goodix fingerprint driver inside the VM so it initializes the sensor and seals a fresh PSK.
-3. Run `tools/windows/unseal_psk.ps1` inside the VM (as Administrator) to extract `goodix.psk` (use the `dpapi_blob.bin` + `mcu_hash.txt` dumped on Linux via `read_sealed_key.py` after the VM initializes the sensor).
-4. Copy `goodix.psk` back to Linux, run `sudo goodix521d-setup --psk goodix.psk`, keep a safe backup of `goodix.psk`, and delete the VM.
+```sh
+# Arch Linux prerequisites (requires KVM enabled in BIOS/UEFI):
+sudo pacman -S docker python-pyusb impacket
+sudo systemctl start docker
+
+# Run the automated disposable Windows provisioning flow:
+sudo /usr/lib/goodix521d/provision_psk_docker.sh --purge-image
+# Or from a git checkout (optionally pass extracted Goodix .inf driver folder):
+sudo ./tools/provision_psk_docker.sh --driver-dir /path/to/goodix-driver --purge-image
+```
+
+What it does automatically:
+1. Boots a temporary unattended Windows 10 LTSC KVM VM inside Docker with USB passthrough of `27c6:521d` (accessible at `http://127.0.0.1:8006`).
+2. Installs the Goodix driver (automatically via `pnputil` if `--driver-dir` is given, or via Windows Update in the web viewer) so the sensor seals a fresh PSK.
+3. Shuts down the VM cleanly, mounts its raw `data.img` disk read-only via `losetup`, decrypts and verifies `/etc/goodix-521d/psk` offline via `goodix521d-setup` + `impacket` (no PowerShell needed).
+4. Unmounts, removes the container, deletes the temporary VM disk (and removes the Docker image with `--purge-image`). Back up `/etc/goodix-521d/psk` offline once done.
 
 #### Optional: `otp.bin` and DAC overrides
 

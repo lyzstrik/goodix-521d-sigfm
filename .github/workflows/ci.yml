@@ -112,7 +112,8 @@ jobs:
           bash -n \
             packaging/arch/PKGBUILD \
             packaging/arch/libfprint-goodix521d.install \
-            packaging/debian/build-deb.sh
+            packaging/debian/build-deb.sh \
+            tools/provision_psk_docker.sh
 
       - name: Run shellcheck
         run: |
@@ -121,6 +122,7 @@ jobs:
             install.sh \
             tools/goodix521d-setup \
             tools/recover_psk_linux.sh \
+            tools/provision_psk_docker.sh \
             tools/setup_pam.sh \
             packaging/debian/build-deb.sh
           shellcheck -S warning \
@@ -128,5 +130,6 @@ jobs:
             install.sh \
             tools/goodix521d-setup \
             tools/recover_psk_linux.sh \
+            tools/provision_psk_docker.sh \
             tools/setup_pam.sh \
             packaging/debian/build-deb.sh || true
