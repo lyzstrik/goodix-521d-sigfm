@@ -11,7 +11,7 @@ with a high-recall **SIGFM v2** matcher, minimalist **Rust TUI** (`goodix521d-en
 [![Platform](https://img.shields.io/badge/platform-Linux%20x86__64-lightgrey)](https://github.com/lyzstrik/goodix-521d-sigfm)
 [![Device](https://img.shields.io/badge/USB-27c6%3A521d%20GF5298-informational)](https://github.com/lyzstrik/goodix-521d-sigfm)
 
-[Installation](#installation) • [Quick Setup](#quick-setup) • [Benchmarks](#benchmarks) • [Troubleshooting & FAQ](#troubleshooting--faq) • [Architecture](#how-it-works)
+[Website](https://lyzstrik.github.io/goodix-521d-sigfm/) • [Installation](#installation) • [Quick Setup](#quick-setup) • [Benchmarks](#benchmarks) • [Troubleshooting & FAQ](#troubleshooting--faq) • [Architecture](#how-it-works)
 
 </div>
 

@@ -1,0 +1,40 @@
+# goodix-521d-sigfm
+
+> Linux `libfprint` driver (`v1.94.10`) for the Goodix `27c6:521d` (GF5298) capacitive fingerprint sensor (e.g. ASUS ROG Zephyrus G14 GA401, firmware `GFUSB_GM168SEC_APP_10019`) with SIGFM v2 host matching, a minimalist zero-crate Rust TUI (`goodix521d-enroll`), offline Windows DPAPI PSK recovery, and prebuilt Arch/Debian/Fedora packages.
+
+## Canonical URLs
+- Website & Quick Start: https://lyzstrik.github.io/goodix-521d-sigfm/
+- Repository: https://github.com/lyzstrik/goodix-521d-sigfm
+- Latest Releases (Arch `.pkg.tar.zst`, Debian/Ubuntu `.deb`, `goodix521d-enroll` binary): https://github.com/lyzstrik/goodix-521d-sigfm/releases/latest
+- Upstream driver this fork extends: https://github.com/t0mka14/goodix-521d-sigfm
+
+## Hardware Identifiers
+- USB VID:PID: `27c6:521d`
+- Sensor chip: Goodix GF5298
+- Supported firmware: `GFUSB_GM168SEC_APP_10019`
+- Tested laptop: ASUS ROG Zephyrus G14 (`GA401`)
+- Safety rule: NEVER send an MCU soft reset to `27c6:521d`; if unresponsive, power off completely and hold the power button for 15 seconds.
+
+## Quick Installation
+- Arch Linux (prebuilt, 1 command):
+  `URL=$(curl -s https://api.github.com/repos/lyzstrik/goodix-521d-sigfm/releases/latest | grep -o 'https://[^"]*\.pkg\.tar\.zst' | head -n1) && sudo pacman -U "$URL"`
+- Arch Linux (from PKGBUILD): `git clone https://github.com/lyzstrik/goodix-521d-sigfm.git && cd goodix-521d-sigfm/packaging/arch && makepkg -si`
+- Debian / Ubuntu (prebuilt `.deb`): download `.deb` from GitHub Releases and `sudo apt install ./libfprint-goodix521d_*.deb`
+- Fedora / RPM: build `packaging/rpm/libfprint-goodix521d.spec`
+- Source: `./build.sh && sudo ./install.sh` (uninstall: `sudo ./uninstall.sh` or `sudo ./uninstall.sh --purge`)
+
+## Key Provisioning (TLS PSK)
+- Dual-boot Windows (recommended, offline on Linux): `sudo goodix521d-setup --windows /mnt/win`
+- Windows PowerShell unseal: `tools/windows/unseal_psk.ps1` -> `sudo goodix521d-setup --psk goodix.psk`
+- Linux-only machine (experimental, no Windows partition): `sudo /usr/lib/goodix521d/provision_psk_docker.sh --purge-image` (uses disposable `dockurr/windows` KVM container; do not use on dual-boot machines)
+- OTP calibration (`/etc/goodix-521d/otp.bin`): optional; falls back to generic MCU config + DAC `0xc0` (override via `sudo goodix521d-setup --dac 0xXX` or `GOODIX_521D_DAC`).
+
+## Enrollment & PAM
+- Enroll: `goodix521d-enroll` (or `sudo goodix521d-enroll` if no Polkit agent is active; auto-detects `$SUDO_USER`).
+- Verify: `goodix521d-enroll --verify`.
+- PAM with 3-try password fallback (`sudo`, `hyprlock`, `greetd`, `polkit-1` on Arch): `sudo /usr/lib/goodix521d/setup_pam.sh` (`auth sufficient pam_fprintd.so max-tries=3 timeout=10`).
+
+## Key Technical Improvements (SIGFM v2)
+- `driver/sigfm.cpp`: interquartile trimmed mean background, 1-px dead border crop (`62x78`), Gaussian band-pass + local RMS contrast, 2x SIFT + RootSIFT, bidirectional Lowe ratio + 2D Kabsch rigid consensus (`MATCH_THRESHOLD = 15`, `PRINT_VERSION = 2`).
+- Offline benchmarks: `ds_mid` LOO 12/12 (100%), `ds_gen` LOO 13/15 (86.7%), cross-session 11/12 (91.7%), impostors 0/56 (max score 0).
+- `driver/goodix521d.c`: 0-frame enrollment retry fix, thread-safe 16-entry LRU template SIFT cache, ~0.4 s verify capture, OpenCV 4 & 5 support.

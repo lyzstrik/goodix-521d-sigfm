@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://lyzstrik.github.io/goodix-521d-sigfm/sitemap.xml

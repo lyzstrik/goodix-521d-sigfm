@@ -44,11 +44,11 @@
   </g>
 
   <text x="320" y="356" class="mono" text-anchor="middle">
-    <tspan class="hint-bold">← Left edge</tspan><tspan class="hint-muted">  Roll slightly left</tspan>
+    <tspan class="hint-bold">← Left edge</tspan><tspan class="hint-muted" dx="14">Roll slightly left</tspan>
   </text>
 
   <text x="320" y="380" class="mono" text-anchor="middle">
-    <tspan class="prog-done">━━━━━━━</tspan><tspan class="prog-rem">─────────────</tspan><tspan class="hint-muted">  12/32</tspan>
+    <tspan class="prog-done">━━━━━━━</tspan><tspan class="prog-rem">─────────────</tspan><tspan class="hint-muted" dx="12">12/32</tspan>
   </text>
 
   <text x="320" y="406" class="mono quiet">q quit</text>

@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 430" width="640" height="430" role="img" aria-label="goodix521d-enroll minimalist Rust TUI preview">
+  <defs>
+    <style>
+      .bg { fill: #0d1117; stroke: #30363d; stroke-width: 1; }
+      .bar { fill: #161b22; }
+      .mono { font-family: "JetBrains Mono", "Fira Code", "DejaVu Sans Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+      .title { fill: #8b949e; font-size: 13px; text-anchor: middle; }
+      .fp-done { fill: #f0f0f5; font-size: 14px; white-space: pre; }
+      .fp-active { fill: #c8c8d2; font-size: 14px; white-space: pre; }
+      .fp-ghost { fill: #3e3e46; font-size: 14px; white-space: pre; }
+      .hint-bold { fill: #f0f0f5; font-size: 13px; font-weight: 600; }
+      .hint-muted { fill: #8c8c96; font-size: 13px; }
+      .prog-done { fill: #f0f0f5; font-size: 13px; }
+      .prog-rem { fill: #3e3e46; font-size: 13px; }
+      .quiet { fill: #606064; font-size: 12px; text-anchor: middle; }
+    </style>
+  </defs>
+
+  <rect class="bg" x="0.5" y="0.5" width="639" height="429" rx="10" />
+  <path class="bar" d="M 1 10 Q 1 1 10 1 L 630 1 Q 639 1 639 10 L 639 30 L 1 30 Z" />
+  <circle cx="20" cy="15.5" r="4.5" fill="#30363d" />
+  <circle cx="36" cy="15.5" r="4.5" fill="#30363d" />
+  <circle cx="52" cy="15.5" r="4.5" fill="#30363d" />
+  <text x="320" y="19.5" class="mono title" font-size="11.5">goodix521d-enroll</text>
+
+  <text x="320" y="62" class="mono title">Right index</text>
+
+  <!-- Centered procedural Braille fingerprint (monochrome: white = captured, light gray = active left edge, dark gray = remaining) -->
+  <g class="mono" text-anchor="middle" xml:space="preserve">
+    <text x="320" y="96"><tspan class="fp-done">        ⣀⣀ ⢀        </tspan></text>
+    <text x="320" y="113"><tspan class="fp-done">    ⣀⢀⡴⠋⣡⡤⠶⠶⢤⣅⠂⢀    </tspan></text>
+    <text x="320" y="130"><tspan class="fp-active">  ⡰⢡</tspan><tspan class="fp-done">⠞⣠⠛⣡⠴⠒⠒⠶⣌⡙⣄</tspan><tspan class="fp-ghost">⢣  </tspan></text>
+    <text x="320" y="147"><tspan class="fp-active"> ⢀⠎⡼⢡⢋</tspan><tspan class="fp-done">⡜⣡⠞⣡⠖⠛⠛⠳⣄⠳</tspan><tspan class="fp-ghost">⡘⡆⢇⢳ </tspan></text>
+    <text x="320" y="164"><tspan class="fp-active"> ⢀⠎⡼⢡⢃⡞</tspan><tspan class="fp-done">⣰⢃⠞⡡⠚⣉⡙⢳⡌⣇</tspan><tspan class="fp-ghost">⢳⢸⠘⡌⡆ </tspan></text>
+    <text x="320" y="181"><tspan class="fp-active"> ⡜⢸⢁⡏⡼⢰</tspan><tspan class="fp-done">⢃⠏⡜⣱⠛⣉⠙⡆⢳⢸</tspan><tspan class="fp-ghost">⠘⡆⡇⢧⢸⠘⡀ </tspan></text>
+    <text x="320" y="198"><tspan class="fp-active"> ⡇⡏⣸⢰⠃⡇</tspan><tspan class="fp-done">⡞⢸⢰⠃⡞⡉⡇⡹⢸⢸</tspan><tspan class="fp-ghost"> ⡇⣷⢸⠘⡇⡇ </tspan></text>
+    <text x="320" y="215"><tspan class="fp-active">⢸⡇⡇⡏⢸⢸⠁</tspan><tspan class="fp-done">⡇⢿⠸⣆⠳⠖⣡⢃⡏⡼</tspan><tspan class="fp-ghost">⢰⠇⡟⢸⢠⡇⡇</tspan></text>
+    <text x="320" y="232"><tspan class="fp-active"> ⡇⡇⣇⢸⠸⡄</tspan><tspan class="fp-done">⢧⠘⢦⣉⣛⣋⡥⢎⡴⢃</tspan><tspan class="fp-ghost">⡞⣰⠃⡞⣸⢠⡇ </tspan></text>
+    <text x="320" y="249"><tspan class="fp-active">⠐⠁⡇⢻⡘⢆</tspan><tspan class="fp-done">⡑⠬⣙⣒⣂⣀⣒⣒⠭⠔</tspan><tspan class="fp-ghost">⣫⠴⣃⡾⢁⡟⠸⠃</tspan></text>
+    <text x="320" y="266"><tspan class="fp-ghost">  ⢿⣌⡓⠦⠭⠕⣒⣒⣒⣒⡒⠢⠭⠭⣒⣊⡥⠶⠛⠁  </tspan></text>
+    <text x="320" y="283"><tspan class="fp-ghost">  ⠠⣬⡭⠭⠭⠭⠭⠥⠬⠭⠭⠭⠭⠭⠒⠒⠒⠚⠛⠋  </tspan></text>
+    <text x="320" y="300"><tspan class="fp-ghost">    ⠒⣒⣋⣉⣉⣉⣉⣉⣩⣭⣭⣭⣭⣭⣉⠉⠁    </tspan></text>
+    <text x="320" y="317"><tspan class="fp-ghost">       ⠤⠤⣤⣤⣤⣤⣤⣤⣤⠤       </tspan></text>
+  </g>
+
+  <text x="320" y="356" class="mono" text-anchor="middle">
+    <tspan class="hint-bold">← Left edge</tspan><tspan class="hint-muted" dx="14">Roll slightly left</tspan>
+  </text>
+
+  <text x="320" y="380" class="mono" text-anchor="middle">
+    <tspan class="prog-done">━━━━━━━</tspan><tspan class="prog-rem">─────────────</tspan><tspan class="hint-muted" dx="12">12/32</tspan>
+  </text>
+
+  <text x="320" y="406" class="mono quiet">q quit</text>
+</svg>

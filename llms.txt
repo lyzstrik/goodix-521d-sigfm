@@ -3,6 +3,7 @@
 > Linux `libfprint` driver (`v1.94.10`) for the Goodix `27c6:521d` (GF5298) capacitive fingerprint sensor (e.g. ASUS ROG Zephyrus G14 GA401, firmware `GFUSB_GM168SEC_APP_10019`) with SIGFM v2 host matching, a minimalist zero-crate Rust TUI (`goodix521d-enroll`), offline Windows DPAPI PSK recovery, and prebuilt Arch/Debian/Fedora packages.
 
 ## Canonical URLs
+- Website & Quick Start: https://lyzstrik.github.io/goodix-521d-sigfm/
 - Repository: https://github.com/lyzstrik/goodix-521d-sigfm
 - Latest Releases (Arch `.pkg.tar.zst`, Debian/Ubuntu `.deb`, `goodix521d-enroll` binary): https://github.com/lyzstrik/goodix-521d-sigfm/releases/latest
 - Upstream driver this fork extends: https://github.com/t0mka14/goodix-521d-sigfm
