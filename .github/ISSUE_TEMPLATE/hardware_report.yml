@@ -1,0 +1,43 @@
+name: Hardware Compatibility Report
+description: Report a laptop model, firmware version, or DAC value for 27c6:521d
+labels: ["hardware"]
+body:
+  - type: input
+    id: laptop
+    attributes:
+      label: Laptop Model
+      placeholder: e.g. ASUS ROG Zephyrus G14 (GA401QM)
+    validations:
+      required: true
+
+  - type: input
+    id: firmware
+    attributes:
+      label: Sensor Firmware Version
+      description: Shown by `sudo python3 tools/read_sealed_key.py` or `fprintd` debug logs.
+      placeholder: e.g. GFUSB_GM168SEC_APP_10019
+    validations:
+      required: true
+
+  - type: dropdown
+    id: otp_mode
+    attributes:
+      label: Calibration Used
+      options:
+        - Generic fallback (default DAC 0xc0)
+        - Generic fallback with custom /etc/goodix-521d/dac
+        - Extracted NLM1 otp.bin from Windows
+    validations:
+      required: true
+
+  - type: input
+    id: dac
+    attributes:
+      label: Custom DAC (if any)
+      placeholder: e.g. 0xc0 or 0xb8
+
+  - type: textarea
+    id: notes
+    attributes:
+      label: Verification Quality & Notes
+      placeholder: Match rate, OS/distro, PAM services tested (sudo, hyprlock, greetd, GDM, polkit)...

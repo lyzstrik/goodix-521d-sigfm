@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Upstream project (t0mka14/goodix-521d-sigfm)
+    url: https://github.com/t0mka14/goodix-521d-sigfm
+    about: Original Goodix 27c6:521d libfprint SIGFM driver

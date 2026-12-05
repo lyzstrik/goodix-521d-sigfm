@@ -1,0 +1,51 @@
+name: Bug Report
+description: Report a build, driver, PAM, or TUI issue
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Please check the Troubleshooting section in README.md before opening an issue. Never paste your PSK or fingerprint images.
+
+  - type: input
+    id: distro
+    attributes:
+      label: Distribution & Kernel
+      placeholder: e.g. Arch Linux / Fedora 41 / Ubuntu 24.04 — Linux 6.12
+    validations:
+      required: true
+
+  - type: input
+    id: laptop
+    attributes:
+      label: Laptop Model & USB ID
+      placeholder: e.g. ASUS ROG Zephyrus G14 GA401 — lsusb shows 27c6:521d
+    validations:
+      required: true
+
+  - type: dropdown
+    id: install_method
+    attributes:
+      label: Installation Method
+      options:
+        - Arch prebuilt package (.pkg.tar.zst)
+        - Arch PKGBUILD (makepkg)
+        - Debian/Ubuntu (.deb)
+        - Fedora (RPM)
+        - Built from source (./build.sh)
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Clear description of the bug and steps to reproduce.
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant Logs
+      description: Output of `journalctl -u fprintd -n 50` or `G_MESSAGES_DEBUG=all /usr/lib/fprintd` (redact any secrets).
+      render: shell
