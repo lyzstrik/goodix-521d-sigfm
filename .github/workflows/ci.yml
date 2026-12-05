@@ -103,6 +103,7 @@ jobs:
           sh -n \
             build.sh \
             install.sh \
+            uninstall.sh \
             tools/goodix521d-setup \
             tools/recover_psk_linux.sh \
             tools/setup_pam.sh
@@ -120,6 +121,7 @@ jobs:
           shellcheck -S error \
             build.sh \
             install.sh \
+            uninstall.sh \
             tools/goodix521d-setup \
             tools/recover_psk_linux.sh \
             tools/provision_psk_docker.sh \
@@ -128,6 +130,7 @@ jobs:
           shellcheck -S warning \
             build.sh \
             install.sh \
+            uninstall.sh \
             tools/goodix521d-setup \
             tools/recover_psk_linux.sh \
             tools/provision_psk_docker.sh \

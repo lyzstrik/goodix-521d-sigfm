@@ -19,28 +19,9 @@ with a high-recall **SIGFM v2** matcher, minimalist **Rust TUI** (`goodix521d-en
 
 A drop-in [libfprint](https://fprint.freedesktop.org/) (`v1.94.10`) driver for the **Goodix GF5298** (`27c6:521d`) capacitive press sensor found in laptops such as the **ASUS ROG Zephyrus G14 (`GA401`)**. Works seamlessly with `fprintd` for `sudo`, `hyprlock`, `greetd`, `GDM`, `SDDM`, and `polkit`.
 
-```text
-                             Right index (lyzi)
-
-                                    ⣀⣀ ⢀
-                                ⣀⢀⡴⠋⣡⡤⠶⠶⢤⣅⠂⢀
-                               ⡰⢡⠞⣠⠛⣡⠴⠒⠒⠶⣌⡙⣄⢣
-                            ⢀⠎⡼⢡⢋⡜⣡⠞⣡⠖⠛⠛⠳⣄⠳⡘⡆⢇⢳
-                           ⢀⠎⡼⢡⢃⡞⣰⢃⠞⡡⠚⣉⡙⢳⡌⣇⢳⢸⠘⡌⡆
-                           ⡜⢸⢁⡏⡼⢰⢃⠏⡜⣱⠛⣉⠙⡆⢳⢸⠘⡆⡇⢧⢸⠘⡀
-                           ⡇⡏⣸⢰⠃⡇⡞⢸⢰⠃⡞⡉⡇⡹⢸⢸ ⡇⣷⢸⠘⡇⡇
-                          ⢸⡇⡇⡏⢸⢸⠁⡇⢿⠸⣆⠳⠖⣡⢃⡏⡼⢰⠇⡟⢸⢠⡇⡇
-                           ⡇⡇⣇⢸⠸⡄⢧⠘⢦⣉⣛⣋⡥⢎⡴⢃⡞⣰⠃⡞⣸⢠⡇
-                          ⠐⠁⡇⢻⡘⢆⡑⠬⣙⣒⣂⣀⣒⣒⠭⠔⣫⠴⣃⡾⢁⡟⠸⠃
-                            ⢿⣌⡓⠦⠭⠕⣒⣒⣒⣒⡒⠢⠭⠭⣒⣊⡥⠶⠛⠁
-                            ⠠⣬⡭⠭⠭⠭⠭⠥⠬⠭⠭⠭⠭⠭⠒⠒⠒⠚⠛⠋
-                              ⠒⣒⣋⣉⣉⣉⣉⣉⣩⣭⣭⣭⣭⣭⣉⠉⠁
-                                 ⠤⠤⣤⣤⣤⣤⣤⣤⣤⠤
-
-                      ← Left edge  Roll slightly left
-                        ━━━━━━━─────────────  12/32
-                                 q quit
-```
+<p align="center">
+  <img src="assets/tui-preview.svg" alt="goodix521d-enroll minimalist Rust TUI preview for Goodix 27c6:521d fingerprint sensor" width="600">
+</p>
 
 > [!CAUTION]
 > **Hardware safety:** This driver never writes keys or firmware and **never resets the sensor**. An MCU soft reset sent during development left this chip unresponsive in both Linux and Windows until a full power-off. If the sensor ever stops responding: shut down completely, hold the power button for 15 seconds, then boot again.
@@ -325,23 +306,18 @@ After 3 failed fingerprint tries, a 10 s timeout, or if the sensor is disconnect
 | [`packaging/rpm/`](packaging/rpm/) | Fedora/COPR RPM spec (`libfprint-goodix521d.spec`) and guide |
 | [`.github/workflows/`](.github/workflows/) | CI (`ci.yml`) and multi-distro Release pipeline (`release.yml`) |
 | [`libfprint-v1.94.10.patch`](libfprint-v1.94.10.patch) | Registers `goodix521d` and minimal OpenCV 4/5 + OpenSSL deps in `libfprint` `v1.94.10` |
-| [`build.sh`](build.sh), [`install.sh`](install.sh) | Source build and `/usr/local/lib` installation scripts |
+| [`build.sh`](build.sh), [`install.sh`](install.sh), [`uninstall.sh`](uninstall.sh) | Source build, `/usr/local` install, and one-command uninstall scripts |
+| [`llms.txt`](llms.txt) | Concise machine-readable project index for AI search and coding agents |
 
 ---
 
 ## Uninstall
 
-If installed from source (`./install.sh`):
+If installed from source (`./install.sh`), run the uninstall script:
 
 ```sh
-sudo ninja -C libfprint/build uninstall && sudo ldconfig
-sudo rm -f /usr/local/bin/goodix521d-enroll \
-  /usr/local/share/bash-completion/completions/goodix521d-enroll \
-  /usr/local/share/zsh/site-functions/_goodix521d-enroll \
-  /usr/local/share/fish/vendor_completions.d/goodix521d-enroll.fish
-sudo rm -f /etc/ld.so.conf.d/goodix-521d.conf /etc/systemd/system/fprintd.service.d/override.conf
-sudo systemctl daemon-reload
-sudo rm -rf /etc/goodix-521d
+sudo ./uninstall.sh          # removes driver, TUI & completions; keeps /etc/goodix-521d keys
+sudo ./uninstall.sh --purge  # also removes /etc/goodix-521d and restores PAM backups
 ```
 
 If installed via a distro package, uninstall `libfprint-goodix521d` / `libfprint-goodix521d-git` with your package manager (and reinstall stock `libfprint` on Arch/Fedora if needed).
